@@ -560,8 +560,11 @@
   /* ---------- MANAGE ---------- */
   function managePage(tab) {
     tab = tab || 'settings';
-    const tabs = [['settings', 'Settings'], ['tidy', 'Tidy names'], ['review', 'Needs review'], ['data', 'Data & import']];
+    const cloudTabs = window.Cloud && window.Cloud.enabled && window.Cloud.session();
+    if (tab === 'settings' && cloudTabs && !location.hash.includes('/settings')) tab = 'account';
+    const tabs = [...(cloudTabs ? [['account', 'Account']] : []), ['settings', 'Settings'], ['tidy', 'Tidy names'], ['review', 'Needs review'], ['data', 'Data & import']];
     const head = `<div class="page-head"><h1>Manage</h1><nav class="seg scroll" aria-label="Manage sections">${tabs.map(([k, l]) => `<a href="#/manage/${k}" class="${k === tab ? 'on' : ''}">${l}</a>`).join('')}</nav></div>`;
+    if (tab === 'account' && cloudTabs) return accountTab(head);
     if (tab === 'tidy') return tidyTab(head);
     if (tab === 'review') return reviewTab(head);
     if (tab === 'data') return dataTab(head);
@@ -692,11 +695,21 @@
         $('#restore').onchange = async (e) => {
           try {
             const j = JSON.parse(await e.target.files[0].text());
-            if (!j.sessions) throw new Error('bad file');
-            S.sessions = j.sessions; S.aliases = j.aliases || {}; S.names = j.names || {}; if (j.prefs) { S.prefs = Object.assign(S.prefs, j.prefs); await C.savePrefs(); } S.fromSeed = false;
-            await C.DB.set('aliases', S.aliases); await C.DB.set('names', S.names); await C.saveSessions();
-            toast('Backup restored'); route();
-          } catch (er) { toast('That file is not an LastSet backup'); }
+            if (!j || !Array.isArray(j.sessions)) throw new Error('bad file');
+            // merge, never overwrite: days only in the file are added; for a day in both, the one already here stays
+            const had = new Set(S.sessions.map((s) => s.date));
+            const merged = C.mergeBlob({ v: 1, sessions: j.sessions, deleted: {}, aliases: j.aliases || {}, names: j.names || {}, prefs: j.prefs || {}, metaTime: 0 });
+            merged.aliases = Object.assign({}, j.aliases || {}, merged.aliases);
+            merged.names = Object.assign({}, j.names || {}, merged.names);
+            const now = Date.now();
+            merged.sessions.forEach((s) => { if (!had.has(s.date)) s.mtime = now; });
+            const added = merged.sessions.filter((s) => !had.has(s.date)).length;
+            await C.applyBlob(merged);
+            S.fromSeed = false;
+            await C.saveAliases(); // also tells cloud sync there is something new to back up
+            toast(added ? `Restored ${added} workout day${added === 1 ? '' : 's'} from the backup` : 'Nothing new in that backup: everything was already here');
+            route();
+          } catch (er) { toast('That file is not a LastSet backup'); }
         };
         $('#imp').onchange = async (e) => {
           const out = $('#imp-out'); out.innerHTML = '<span class="muted">Reading…</span>';
@@ -744,11 +757,93 @@
     window.scrollTo(0, 0);
   }
 
-  window.addEventListener('hashchange', route);
-  C.load().then(() => {
-    applyTheme();
-    try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { /* ignore */ }
-    route();
-    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
-  }).catch((e) => { app.innerHTML = `<div class="empty"><h2>Could not start</h2><p class="muted">${esc(e.message)}</p></div>`; console.error(e); });
+  /* ---------- sign-in screen + account ---------- */
+  const cloudOn = !!(window.Cloud && window.Cloud.enabled);
+  function showLogin(error) {
+    document.body.classList.add('logged-out');
+    app.className = '';
+    app.innerHTML = `<div class="auth">
+      <div class="auth-logo"><svg viewBox="0 0 24 24" width="40" height="40" aria-hidden="true"><path d="M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></div>
+      <h1>LastSet</h1>
+      <p class="auth-tag">Beat your last set. See what you lifted last time, add weight, and watch your progress.</p>
+      <button class="btn google" id="go-google"><svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.6 5.9c4.4-4.1 7-10.1 7-17.6z"/><path fill="#FBBC05" d="M10.5 28.7c-.5-1.4-.8-3-.8-4.7s.3-3.2.8-4.7l-7.9-6.1C.9 16.4 0 20.1 0 24s.9 7.6 2.6 10.8l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.9 2.3-8.3 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg>Continue with Google</button>
+      ${error ? `<div class="notice" role="alert" style="margin-top:14px">${esc(error)}</div>` : ''}
+      <p class="small muted" style="margin-top:18px">Your workouts are saved to your own account, so they follow you to a new phone. Only you can see them. <a href="privacy.html">Privacy</a></p>
+    </div>`;
+    $('#go-google').onclick = () => window.Cloud.signIn();
+  }
+
+  const syncText = (st) => ({ ok: 'Backed up', syncing: 'Syncing…', pending: 'Saving…', offline: 'Offline · will sync', error: 'Sync problem · will retry', idle: '' }[st.state] || '');
+  function paintPill() {
+    const el = $('#sync-pill'); if (!el || !cloudOn) return;
+    const st = window.Cloud.status;
+    el.hidden = !window.Cloud.session();
+    el.textContent = (st.state === 'ok' ? '☁ ' : st.state === 'error' ? '⚠ ' : '☁ ') + (syncText(st) || 'Account');
+    el.classList.toggle('bad', st.state === 'error');
+    const live = $('#acct-status'); if (live) live.textContent = syncText(st) + (st.state === 'ok' && st.at ? ' · ' + new Date(st.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '') + (st.state === 'error' && st.msg ? ' (' + st.msg + ')' : '');
+  }
+  window.LastSetUI = {
+    refresh() {
+      paintPill();
+      const p = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0];
+      if (!['', 'today', 'add', 'manage'].includes(p) && $('#modal').hidden) route();
+    },
+  };
+
+  function accountTab(head) {
+    const u = window.Cloud.session().user;
+    return {
+      html: head + `
+        <div class="card" style="margin-bottom:12px"><h2>Your account</h2>
+          <div class="acct-row">${u.avatar ? `<img class="avatar" src="${esc(u.avatar)}" alt="" referrerpolicy="no-referrer">` : '<span class="avatar ph" aria-hidden="true"></span>'}<div><div><b>${esc(u.name || 'Signed in')}</b></div><div class="muted small">${esc(u.email)}</div></div></div>
+          <p class="small" style="margin:12px 0 4px"><b>Backup:</b> <span id="acct-status"></span></p>
+          <p class="small muted" style="margin:0 0 12px">Every change is saved to your account automatically, and also works offline. Sign in on a new phone and everything comes back.</p>
+          <div class="actions-inline"><button class="btn" id="acct-sync">Sync now</button><button class="btn" id="acct-out">Sign out</button></div>
+        </div>
+        <div class="card"><h2>Delete my account</h2>
+          <p class="small muted" style="margin:0 0 10px">Permanently erases your account and every workout stored for you, here and in the cloud. This cannot be undone.</p>
+          <button class="btn danger" id="acct-del">Delete my account and data</button>
+          <p class="small muted" style="margin:12px 0 0"><a href="privacy.html">Privacy policy</a></p>
+        </div>`,
+      mount() {
+        paintPill();
+        $('#acct-sync').onclick = () => { window.Cloud.sync(); toast('Syncing…'); };
+        $('#acct-out').onclick = () => {
+          const st = window.Cloud.status.state;
+          openModal(`<h2>Sign out?</h2><p class="muted">${st === 'ok' ? 'Your workouts are backed up. They will be removed from this phone and come back when you sign in again.' : 'Your latest changes may not be backed up yet. If you sign out now they could be lost.'}</p><div class="actions"><button class="btn" data-x>Cancel</button>${st === 'ok' ? '' : '<button class="btn" data-sync>Sync first</button>'}<button class="btn danger" data-ok>Sign out</button></div>`, (m) => {
+            m.querySelector('[data-x]').onclick = closeModal;
+            const s = m.querySelector('[data-sync]'); if (s) s.onclick = () => { window.Cloud.sync(); closeModal(); toast('Syncing… try again in a moment'); };
+            m.querySelector('[data-ok]').onclick = () => window.Cloud.signOut();
+          });
+        };
+        $('#acct-del').onclick = () => {
+          openModal(`<h2>Delete your account?</h2><p class="muted">This erases your account and all your workouts permanently. Type <b>DELETE</b> to confirm.</p><input id="del-confirm" autocomplete="off" style="width:100%" aria-label="Type DELETE to confirm"><div class="actions"><button class="btn" data-x>Cancel</button><button class="btn danger" data-ok disabled>Delete everything</button></div>`, (m) => {
+            const ok = m.querySelector('[data-ok]');
+            $('#del-confirm').oninput = (e) => { ok.disabled = e.target.value.trim() !== 'DELETE'; };
+            m.querySelector('[data-x]').onclick = closeModal;
+            ok.onclick = async () => { ok.disabled = true; ok.textContent = 'Deleting…'; try { await window.Cloud.deleteAccount(); } catch (e) { ok.textContent = 'Delete everything'; ok.disabled = false; toast('Could not delete: ' + e.message); } };
+          });
+        };
+      },
+    };
+  }
+
+  async function boot() {
+    if (cloudOn) {
+      window.Cloud.readAuth();
+      const r = window.Cloud.consumeRedirect();
+      if (!window.Cloud.session()) { showLogin(r && r.error); return; }
+    }
+    try {
+      await C.load(cloudOn ? window.Cloud.dbName() : undefined);
+      applyTheme();
+      try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { /* ignore */ }
+      window.addEventListener('hashchange', route);
+      if (cloudOn) { window.Cloud.onStatus(paintPill); paintPill(); }
+      route();
+      if (cloudOn) window.Cloud.start();
+      if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+    } catch (e) { app.innerHTML = `<div class="empty"><h2>Could not start</h2><p class="muted">${esc(e.message)}</p></div>`; console.error(e); }
+  }
+  boot();
 })();

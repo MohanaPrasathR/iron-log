@@ -40,10 +40,11 @@
   /* ---------- storage ---------- */
   const mem = {};
   let idb = null;
-  function openDB() {
+  let dbName = 'iron-log';
+  function openDB(name) {
     return new Promise((resolve) => {
       try {
-        const req = indexedDB.open('iron-log', 1);
+        const req = indexedDB.open(name, 1);
         req.onupgradeneeded = () => req.result.createObjectStore('kv');
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => resolve(null);
@@ -51,10 +52,17 @@
     });
   }
   const DB = {
-    async init() { idb = await openDB(); },
+    async init(name) { dbName = name || 'iron-log'; idb = await openDB(dbName); },
+    name: () => dbName,
+    /* removes this device's copy of the data (used on sign-out / account deletion) */
+    wipe() {
+      return new Promise((resolve) => {
+        try { if (idb) idb.close(); idb = null; const r = indexedDB.deleteDatabase(dbName); r.onsuccess = r.onerror = r.onblocked = () => resolve(); } catch (e) { resolve(); }
+      });
+    },
     get(k) {
       return new Promise((resolve) => {
-        if (!idb) { try { const v = localStorage.getItem('iron-log:' + k); resolve(v ? JSON.parse(v) : mem[k] || null); } catch (e) { resolve(mem[k] || null); } return; }
+        if (!idb) { try { const v = localStorage.getItem(dbName + ':' + k); resolve(v ? JSON.parse(v) : mem[k] || null); } catch (e) { resolve(mem[k] || null); } return; }
         const r = idb.transaction('kv').objectStore('kv').get(k);
         r.onsuccess = () => resolve(r.result == null ? null : r.result);
         r.onerror = () => resolve(null);
@@ -63,7 +71,7 @@
     set(k, v) {
       return new Promise((resolve) => {
         mem[k] = v;
-        if (!idb) { try { localStorage.setItem('iron-log:' + k, JSON.stringify(v)); } catch (e) { /* memory only */ } resolve(); return; }
+        if (!idb) { try { localStorage.setItem(dbName + ':' + k, JSON.stringify(v)); } catch (e) { /* memory only */ } resolve(); return; }
         const tx = idb.transaction('kv', 'readwrite');
         tx.objectStore('kv').put(v, k);
         tx.oncomplete = () => resolve();
@@ -73,11 +81,16 @@
   };
 
   /* ---------- state ---------- */
-  const S = { sessions: [], aliases: {}, names: {}, prefs: { always: ['Wrist curls'], support: { straps: false, wraps: false } }, G: new Map(), byDate: new Map(), fromSeed: false };
+  const S = { sessions: [], aliases: {}, names: {}, deleted: {}, metaTime: 0, prefs: { always: ['Wrist curls'], support: { straps: false, wraps: false } }, G: new Map(), byDate: new Map(), fromSeed: false };
+  const hooks = { changed: null }; // cloud sync listens here
 
   const clone = (o) => JSON.parse(JSON.stringify(o));
-  async function load() {
-    await DB.init();
+  const sigOf = (s) => JSON.stringify(s, (k, v) => (k === 'mtime' ? undefined : v));
+  const sigs = new Map(); // date -> signature of the session as last saved
+  function primeSigs() { sigs.clear(); S.sessions.forEach((s) => sigs.set(s.date, sigOf(s))); }
+
+  async function load(name) {
+    await DB.init(name);
     let sessions = await DB.get('sessions');
     if (!sessions || !sessions.length) {
       sessions = clone((window.GYM_SEED && window.GYM_SEED.sessions) || []);
@@ -87,12 +100,65 @@
     S.sessions = sessions;
     S.aliases = (await DB.get('aliases')) || {};
     S.names = (await DB.get('names')) || {};
+    S.deleted = (await DB.get('deleted')) || {};
+    S.metaTime = (await DB.get('metaTime')) || 0;
     const pr = await DB.get('prefs'); if (pr) S.prefs = Object.assign(S.prefs, pr);
+    primeSigs();
     rebuild();
   }
-  const saveSessions = () => DB.set('sessions', S.sessions).then(rebuild);
-  const savePrefs = () => DB.set('prefs', S.prefs);
-  const saveAliases = () => Promise.all([DB.set('aliases', S.aliases), DB.set('names', S.names)]).then(rebuild);
+  const notify = () => { try { if (hooks.changed) hooks.changed(); } catch (e) { /* sync must never break saving */ } };
+  /* every save stamps what changed, so two devices can tell which copy is newer */
+  async function saveSessions() {
+    const now = Date.now(), seen = new Set();
+    S.sessions.forEach((s) => {
+      seen.add(s.date);
+      const g = sigOf(s);
+      if (sigs.get(s.date) !== g) { s.mtime = now; sigs.set(s.date, g); delete S.deleted[s.date]; }
+    });
+    [...sigs.keys()].forEach((d) => { if (!seen.has(d)) { sigs.delete(d); S.deleted[d] = now; } });
+    await Promise.all([DB.set('sessions', S.sessions), DB.set('deleted', S.deleted)]);
+    rebuild();
+    notify();
+  }
+  async function saveMeta() {
+    S.metaTime = Date.now();
+    await Promise.all([DB.set('aliases', S.aliases), DB.set('names', S.names), DB.set('prefs', S.prefs), DB.set('metaTime', S.metaTime)]);
+  }
+  const savePrefs = async () => { await saveMeta(); notify(); };
+  const saveAliases = async () => { await saveMeta(); rebuild(); notify(); };
+
+  /* ---------- cloud merge (used by cloud.js) ---------- */
+  const snapshot = () => ({ v: 1, sessions: S.sessions, deleted: S.deleted, aliases: S.aliases, names: S.names, prefs: S.prefs, metaTime: S.metaTime });
+  /* combine this device's data with the cloud copy: newest edit of each day wins, deletions are remembered */
+  function mergeBlob(cloud) {
+    if (!cloud || !Array.isArray(cloud.sessions)) return clone(snapshot());
+    const local = new Map(S.sessions.map((s) => [s.date, s]));
+    const remote = new Map(cloud.sessions.map((s) => [s.date, s]));
+    const deleted = Object.assign({}, cloud.deleted || {});
+    Object.keys(S.deleted).forEach((d) => { deleted[d] = Math.max(deleted[d] || 0, S.deleted[d]); });
+    const sessions = [];
+    new Set([...local.keys(), ...remote.keys()]).forEach((d) => {
+      const a = local.get(d), b = remote.get(d);
+      const pick = a && b ? ((b.mtime || 0) > (a.mtime || 0) ? b : a) : (a || b);
+      if ((deleted[d] || 0) > (pick.mtime || 0)) return; // deleted after its last edit
+      sessions.push(pick);
+    });
+    const useLocalMeta = (S.metaTime || 0) >= (cloud.metaTime || 0);
+    return clone({
+      v: 1, sessions, deleted,
+      aliases: useLocalMeta ? S.aliases : (cloud.aliases || {}),
+      names: useLocalMeta ? S.names : (cloud.names || {}),
+      prefs: useLocalMeta ? S.prefs : Object.assign({}, S.prefs, cloud.prefs || {}),
+      metaTime: Math.max(S.metaTime || 0, cloud.metaTime || 0),
+    });
+  }
+  async function applyBlob(b) {
+    S.sessions = b.sessions; S.deleted = b.deleted || {}; S.aliases = b.aliases || {}; S.names = b.names || {};
+    S.prefs = Object.assign(S.prefs, b.prefs || {}); S.metaTime = b.metaTime || 0;
+    primeSigs();
+    await Promise.all([DB.set('sessions', S.sessions), DB.set('deleted', S.deleted), DB.set('aliases', S.aliases), DB.set('names', S.names), DB.set('prefs', S.prefs), DB.set('metaTime', S.metaTime)]);
+    rebuild();
+  }
 
   const canon = (key) => { let k = key, n = 0; while (S.aliases[k] && S.aliases[k] !== k && n++ < 20) k = S.aliases[k]; return k; };
   const keyOf = (name) => canon(P.nameKey(name));
@@ -551,7 +617,7 @@
     MUSCLES, SMALL_MUSCLES, muscleOf, muscleLast, exercisesFor, suggestFor, LIBRARY, defaultUnitFor,
     P, esc, num, fmtDate, fmtDay, parseISO, todayISO, daysBetween, addDays, weekStart, MONTHS,
     wStr, repStr, fmtSets, setsToText,
-    S, DB, load, saveSessions, saveAliases, rebuild, canon, keyOf, groupsSorted, lastPerformance, mergeSuggestions,
+    S, DB, hooks, snapshot, mergeBlob, applyBlob, load, saveSessions, saveAliases, rebuild, canon, keyOf, groupsSorted, lastPerformance, mergeSuggestions,
     dashboard, lineChart, barChart, heatmap, sparkline, readZipJson, importKeepTexts, clone,
   };
 })();

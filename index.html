@@ -19,6 +19,7 @@
     <a href="#/log" data-r="log">Log</a>
     <a href="#/manage" data-r="manage">Manage</a>
   </nav>
+  <a id="sync-pill" class="pill" href="#/manage/account" hidden></a>
 </header>
 <main id="app" aria-live="polite"><p class="muted pad">Loading your workouts…</p></main>
 <nav class="bottom" id="bottom">
@@ -31,7 +32,9 @@
 <div id="modal" class="modal" hidden></div>
 <div id="toast" class="toast" hidden></div>
 <script src="parser.js"></script>
+<script src="config.js"></script>
 <script src="core.js"></script>
+<script src="cloud.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
