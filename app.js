@@ -698,6 +698,7 @@
             if (!j || !Array.isArray(j.sessions)) throw new Error('bad file');
             // merge, never overwrite: days only in the file are added; for a day in both, the one already here stays
             const had = new Set(S.sessions.map((s) => s.date));
+            j.sessions.forEach((s) => { delete S.deleted[s.date]; }); // restoring a day brings it back, even if it was deleted before
             const merged = C.mergeBlob({ v: 1, sessions: j.sessions, deleted: {}, aliases: j.aliases || {}, names: j.names || {}, prefs: j.prefs || {}, metaTime: 0 });
             merged.aliases = Object.assign({}, j.aliases || {}, merged.aliases);
             merged.names = Object.assign({}, j.names || {}, merged.names);
