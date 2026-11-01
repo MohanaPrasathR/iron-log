@@ -1,17 +1,19 @@
+/* LastSet theme: black and gold (default). Light = ivory and gold, chosen in Settings. */
 :root {
-  --bg: #f5f6f8; --surface: #ffffff; --surface2: #eef0f4; --text: #14171c; --muted: #667085;
-  --line: #e1e4ea; --accent: #e8590c; --accent-ink: #ffffff; --good: #1b9e5a; --warn: #c77700; --bad: #d03b3b;
-  --chart1: #e8590c; --chart2: #3b6fd4; --heat0: #e6e9ef; --heat1: #fbd3bd; --heat2: #f4a171; --heat3: #e8590c; --heat4: #a83a00;
-  --shadow: 0 1px 2px rgba(16,24,40,.06), 0 4px 14px rgba(16,24,40,.05);
-  color-scheme: light;
+  --bg: #050505; --surface: #111111; --surface2: #1a1913; --text: #f4efe0; --muted: #a69f8a;
+  --line: #2b2819; --accent: #d4af37; --accent-ink: #0a0800; --good: #7bc47f; --warn: #e6b422; --bad: #ff7a6b;
+  --chart1: #d4af37; --chart2: #e8d48a; --heat0: #171612; --heat1: #40350f; --heat2: #7a6419; --heat3: #b8921f; --heat4: #f0d060;
+  --gold-hi: #ecd26b; --gold-lo: #c39a22;
+  --shadow: 0 0 0 1px rgba(212, 175, 55, .05);
+  color-scheme: dark;
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #0f1115; --surface: #171a21; --surface2: #1f232c; --text: #eceff4; --muted: #8b93a3;
-    --line: #272c37; --accent: #ff7a2f; --accent-ink: #1a0e05; --good: #3ecf8e; --warn: #f0a93b; --bad: #ff6b6b;
-    --chart1: #ff7a2f; --chart2: #6ea0ff; --heat0: #1f232c; --heat1: #4a2c1b; --heat2: #8a4624; --heat3: #d2631f; --heat4: #ff8e4d;
-    --shadow: none; color-scheme: dark;
-  }
+:root[data-theme="light"] {
+  --bg: #faf7ee; --surface: #fffdf6; --surface2: #f3ecd8; --text: #1c1810; --muted: #7a705a;
+  --line: #e6dcc0; --accent: #c9a227; --accent-ink: #1a1500; --good: #2f8f4e; --warn: #b07a00; --bad: #c43d2f;
+  --chart1: #b8860b; --chart2: #8a6d1d; --heat0: #efe8d2; --heat1: #f3e3a4; --heat2: #e2c35a; --heat3: #c9a227; --heat4: #8a6a0a;
+  --gold-hi: #e3c457; --gold-lo: #b8921f;
+  --shadow: 0 1px 2px rgba(60, 45, 0, .08), 0 4px 14px rgba(60, 45, 0, .06);
+  color-scheme: light;
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -162,7 +164,6 @@ textarea { width: 100%; font-family: ui-monospace, Menlo, Consolas, monospace; f
 .sore-opts button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .sore-note { margin-top: 6px; font-size: 13px; color: var(--muted); }
 .sore-note.good { color: var(--good); font-weight: 600; }
-:root[data-theme="dark"] { --bg: #0f1115; --surface: #171a21; --surface2: #1f232c; --text: #eceff4; --muted: #8b93a3; --line: #272c37; --accent: #ff7a2f; --accent-ink: #1a0e05; --good: #3ecf8e; --warn: #f0a93b; --bad: #ff6b6b; --chart1: #ff7a2f; --chart2: #6ea0ff; --heat0: #1f232c; --heat1: #4a2c1b; --heat2: #8a4624; --heat3: #d2631f; --heat4: #ff8e4d; --shadow: none; color-scheme: dark; }
 .seg a { display: inline-block; padding: 6px 11px; color: var(--muted); font-size: 13px; font-weight: 600; text-decoration: none; white-space: nowrap; }
 .seg a.on { background: var(--surface2); color: var(--text); }
 .seg.scroll { max-width: 100%; overflow-x: auto; }
@@ -182,3 +183,20 @@ body.logged-out .tabs, body.logged-out .bottom, body.logged-out .pill { display:
 .acct-row { display: flex; align-items: center; gap: 12px; }
 .avatar { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; background: var(--surface2); }
 .avatar.ph { display: inline-block; }
+
+/* gold polish */
+.btn.primary, .mchip.on, .tabs a.cta { background: linear-gradient(180deg, var(--gold-hi), var(--gold-lo)); border-color: var(--gold-lo); color: var(--accent-ink); }
+.btn.primary:hover { filter: brightness(1.08); }
+.tabs a.on { background: var(--surface2); color: var(--accent); }
+.bottom a.on { color: var(--accent); }
+.bottom a.plus svg { background: linear-gradient(180deg, var(--gold-hi), var(--gold-lo)); }
+.brand { letter-spacing: .02em; }
+.card { border-color: var(--line); }
+.today-head h1 { letter-spacing: -.01em; }
+.stat .v { color: var(--accent); }
+.seg button.on, .seg a.on { color: var(--accent); }
+.chip.pr { color: var(--accent); }
+.sore-opts button.on, .supbtn.on { background: linear-gradient(180deg, var(--gold-hi), var(--gold-lo)); border-color: var(--gold-lo); color: var(--accent-ink); }
+.chk input:checked + span { background: linear-gradient(180deg, var(--gold-hi), var(--gold-lo)); border-color: var(--gold-lo); color: var(--accent-ink); }
+#rest-btn.running { background: linear-gradient(180deg, var(--gold-hi), var(--gold-lo)); border-color: var(--gold-lo); color: var(--accent-ink); }
+.welcome { border-color: var(--gold-lo); }

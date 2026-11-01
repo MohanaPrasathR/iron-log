@@ -572,19 +572,19 @@
   }
 
   function applyTheme() {
-    const t = S.prefs.theme;
-    if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); else document.documentElement.removeAttribute('data-theme');
+    // black and gold is the default look; "light" is the only alternative
+    if (S.prefs.theme === 'light') document.documentElement.setAttribute('data-theme', 'light'); else document.documentElement.removeAttribute('data-theme');
   }
 
   function settingsTab(head) {
-    const unit = S.prefs.defaultUnit || 'kg', theme = S.prefs.theme || 'system';
+    const unit = S.prefs.defaultUnit || 'kg', theme = S.prefs.theme === 'light' ? 'light' : 'dark';
     const seg = (id, opts, cur) => `<div class="seg" id="${id}" role="group">${opts.map(([v, l]) => `<button data-v="${v}" class="${cur === v ? 'on' : ''}" aria-pressed="${cur === v}">${l}</button>`).join('')}</div>`;
     return {
       html: head + `
         <div class="card" style="margin-bottom:12px"><h2>Preferences</h2>
           <div class="form-row">
             <div class="field"><span>Weight unit for new exercises</span>${seg('set-unit', [['kg', 'kg'], ['lb', 'lb']], unit)}</div>
-            <div class="field"><span>Appearance</span>${seg('set-theme', [['system', 'Match phone'], ['light', 'Light'], ['dark', 'Dark']], theme)}</div>
+            <div class="field"><span>Appearance</span>${seg('set-theme', [['dark', 'Black &amp; gold'], ['light', 'Light']], theme)}</div>
           </div>
           <label class="small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="set-auto" ${autoRest() ? 'checked' : ''}> Start the rest stopwatch when I tick a set</label>
         </div>
@@ -665,6 +665,12 @@
         <p>${S.sessions.length} workout days · ${C.groupsSorted().length} exercises · ${S.sessions.reduce((a, s) => a + s.exercises.reduce((b, e) => b + e.sets.length, 0), 0).toLocaleString()} sets.${S.fromSeed ? ' Loaded from your Google Keep export.' : ''}</p>
         <p class="muted small">Everything is stored privately in this browser. Nothing is uploaded anywhere.</p>
         <div class="actions-inline"><button class="btn" data-act="backup">Download backup (.json)</button><label class="btn">Restore backup<input type="file" id="restore" accept=".json" hidden></label><button class="btn" data-act="csv">Export sets (.csv)</button></div></div>
+      <div class="card" style="margin-bottom:12px"><h2>Move workouts from another device</h2>
+        <p class="muted small">Easiest way to bring your latest workouts across, with no files. On the old one tap <b>Copy</b>; on the new one paste below and tap <b>Import</b>.</p>
+        <button class="btn" id="copy-recent">Copy my recent workouts</button>
+        <textarea id="copy-out" rows="3" readonly hidden aria-label="Copied workouts" style="margin-top:10px"></textarea>
+        <label class="field" style="margin-top:14px"><span>Paste workouts copied from another device</span><textarea id="paste-box" rows="3" placeholder="Paste here" aria-label="Paste workouts here"></textarea></label>
+        <button class="btn primary" id="paste-go" style="margin-top:8px">Import pasted workouts</button></div>
       <div class="card" style="margin-bottom:12px"><h2>Import from Google Keep</h2>
         <p class="muted small">Export Keep at <b>takeout.google.com</b>, then pick the downloaded <b>.zip</b> (or the unzipped <b>.json</b> files) here. Days you have already edited in the app are left alone; other days are refreshed.</p>
         <label class="btn primary">Choose Takeout zip / JSON files<input type="file" id="imp" accept=".zip,.json" multiple hidden></label>
@@ -692,25 +698,46 @@
             });
           }
         };
+        /* merge a backup into what is here. Days only in the backup are added; for a day in both the fuller
+           version wins (more sets logged), so nothing is ever lost. Restoring also brings back deleted days. */
+        const totalSets = (s) => s.exercises.reduce((n, e) => n + e.sets.length + (e.minutes != null ? 1 : 0), 0);
+        async function importBackup(j) {
+          if (!j || !Array.isArray(j.sessions)) throw new Error('bad data');
+          const have = new Map(S.sessions.map((s) => [s.date, s]));
+          j.sessions.forEach((s) => { delete S.deleted[s.date]; });
+          const merged = C.mergeBlob({ v: 1, sessions: j.sessions, deleted: {}, aliases: j.aliases || {}, names: j.names || {}, prefs: j.prefs || {}, metaTime: 0 });
+          merged.aliases = Object.assign({}, j.aliases || {}, merged.aliases);
+          merged.names = Object.assign({}, j.names || {}, merged.names);
+          const now = Date.now();
+          let added = 0, updated = 0;
+          merged.sessions = merged.sessions.map((s) => {
+            const mine = have.get(s.date), theirs = j.sessions.find((x) => x.date === s.date);
+            if (!mine) { s.mtime = now; added++; return s; }
+            if (theirs && totalSets(theirs) > totalSets(mine)) { const c = C.clone(theirs); c.mtime = now; updated++; return c; }
+            return s;
+          });
+          await C.applyBlob(merged);
+          S.fromSeed = false;
+          await C.saveAliases(); // also tells cloud sync there is something new to back up
+          return { added, updated };
+        }
+        const say = (r) => (r.added || r.updated ? `Imported ${r.added} new day${r.added === 1 ? '' : 's'}${r.updated ? ` and updated ${r.updated}` : ''}` : 'Nothing new: everything was already here');
         $('#restore').onchange = async (e) => {
-          try {
-            const j = JSON.parse(await e.target.files[0].text());
-            if (!j || !Array.isArray(j.sessions)) throw new Error('bad file');
-            // merge, never overwrite: days only in the file are added; for a day in both, the one already here stays
-            const had = new Set(S.sessions.map((s) => s.date));
-            j.sessions.forEach((s) => { delete S.deleted[s.date]; }); // restoring a day brings it back, even if it was deleted before
-            const merged = C.mergeBlob({ v: 1, sessions: j.sessions, deleted: {}, aliases: j.aliases || {}, names: j.names || {}, prefs: j.prefs || {}, metaTime: 0 });
-            merged.aliases = Object.assign({}, j.aliases || {}, merged.aliases);
-            merged.names = Object.assign({}, j.names || {}, merged.names);
-            const now = Date.now();
-            merged.sessions.forEach((s) => { if (!had.has(s.date)) s.mtime = now; });
-            const added = merged.sessions.filter((s) => !had.has(s.date)).length;
-            await C.applyBlob(merged);
-            S.fromSeed = false;
-            await C.saveAliases(); // also tells cloud sync there is something new to back up
-            toast(added ? `Restored ${added} workout day${added === 1 ? '' : 's'} from the backup` : 'Nothing new in that backup: everything was already here');
-            route();
-          } catch (er) { toast('That file is not a LastSet backup'); }
+          try { toast(say(await importBackup(JSON.parse(await e.target.files[0].text())))); route(); } catch (er) { toast('That file is not a LastSet backup'); }
+        };
+        $('#paste-go').onclick = async () => {
+          const raw = $('#paste-box').value.trim();
+          if (!raw) { toast('Paste the copied workouts first'); return; }
+          try { const r = await importBackup(JSON.parse(raw)); toast(say(r)); route(); } catch (er) { toast('That text is not copied LastSet data. Copy it again from the other device.'); }
+        };
+        $('#copy-recent').onclick = async () => {
+          const days = S.sessions.filter((s) => s.src === 'app' || s.edited || s.date >= C.addDays(C.todayISO(), -14));
+          const text = JSON.stringify({ v: 1, sessions: days, aliases: {}, names: {} });
+          const box = $('#copy-out');
+          box.hidden = false; box.value = text; box.focus(); box.select();
+          let ok = false;
+          try { await navigator.clipboard.writeText(text); ok = true; } catch (er) { try { ok = document.execCommand('copy'); } catch (e2) { ok = false; } }
+          toast(ok ? `Copied ${days.length} recent workout day${days.length === 1 ? '' : 's'}. Now paste them in the new app.` : `Select the box and copy it (${days.length} day${days.length === 1 ? '' : 's'})`);
         };
         $('#imp').onchange = async (e) => {
           const out = $('#imp-out'); out.innerHTML = '<span class="muted">Reading…</span>';
