@@ -1,4 +1,4 @@
-/* Iron Log UI */
+/* LastSet UI */
 (function () {
   'use strict';
   const C = window.Core;
@@ -433,7 +433,7 @@
 
       app.innerHTML = `
         <div class="today-head"><div><div class="muted small">${plan.date === today ? 'Today' : 'Workout'}</div><h1>${esc(dateTitle)}</h1></div><div class="actions-inline"><input type="date" id="t-date" value="${esc(plan.date)}" aria-label="Change date"><button class="btn" id="rest-btn" aria-label="Rest timer">⏱ Rest</button></div></div>
-        ${!S.sessions.some((x) => x.exercises.length) ? `<div class="card welcome" style="margin-bottom:12px"><h2>Welcome to Iron Log</h2><p class="small" style="margin:0 0 10px">Pick what you are training below and your exercises appear. Enter your weights and reps, tick each set, then save. Next time the app shows what you lifted last time so you can add weight.</p><div class="actions-inline"><a class="btn sm" href="#/manage/data">Import my old notes</a><a class="btn sm" href="#/manage/settings">Settings (kg / lb)</a></div></div>` : ''}
+        ${!S.sessions.some((x) => x.exercises.length) ? `<div class="card welcome" style="margin-bottom:12px"><h2>Welcome to LastSet</h2><p class="small" style="margin:0 0 10px">Pick what you are training below and your exercises appear. Enter your weights and reps, tick each set, then save. Next time the app shows what you lifted last time so you can add weight.</p><div class="actions-inline"><a class="btn sm" href="#/manage/data">Import my old notes</a><a class="btn sm" href="#/manage/settings">Settings (kg / lb)</a></div></div>` : ''}
         ${(() => {
           const pend = C.pendingSoreness();
           if (!pend) return '';
@@ -673,7 +673,7 @@
         app.onclick = async (e) => {
           const b = e.target.closest('[data-act]'); if (!b) return;
           const act = b.dataset.act;
-          if (act === 'backup') download(`iron-log-backup-${C.todayISO()}.json`, JSON.stringify({ v: 1, sessions: S.sessions, aliases: S.aliases, names: S.names, prefs: S.prefs }), 'application/json');
+          if (act === 'backup') download(`lastset-backup-${C.todayISO()}.json`, JSON.stringify({ v: 1, sessions: S.sessions, aliases: S.aliases, names: S.names, prefs: S.prefs }), 'application/json');
           else if (act === 'csv') {
             const rows = [['date', 'label', 'exercise', 'set', 'weight', 'unit', 'reps', 'reps_other_side', 'to_failure', 'warmup', 'note']];
             S.sessions.forEach((s) => s.exercises.forEach((ex) => {
@@ -681,7 +681,7 @@
               if (!ex.sets.length) rows.push([s.date, s.label, g ? g.name : ex.name, '', '', '', '', '', '', '', ex.minutes != null ? ex.minutes + ' min' : ex.note]);
               ex.sets.forEach((st, i) => rows.push([s.date, s.label, g ? g.name : ex.name, i + 1, st.w, st.u, st.r, st.r2, st.f ? 1 : 0, st.warm ? 1 : 0, st.note || ex.note || '']));
             }));
-            download(`iron-log-sets-${C.todayISO()}.csv`, rows.map((r) => r.map(csvCell).join(',')).join('\n'), 'text/csv');
+            download(`lastset-sets-${C.todayISO()}.csv`, rows.map((r) => r.map(csvCell).join(',')).join('\n'), 'text/csv');
           } else if (act === 'reset') {
             openModal(`<h2>Reset to bundled data?</h2><p class="muted">All edits, merges and workouts you added in the app will be replaced.</p><div class="actions"><button class="btn" data-x>Cancel</button><button class="btn danger" data-ok>Reset</button></div>`, (m) => {
               m.querySelector('[data-x]').onclick = closeModal;
@@ -696,7 +696,7 @@
             S.sessions = j.sessions; S.aliases = j.aliases || {}; S.names = j.names || {}; if (j.prefs) { S.prefs = Object.assign(S.prefs, j.prefs); await C.savePrefs(); } S.fromSeed = false;
             await C.DB.set('aliases', S.aliases); await C.DB.set('names', S.names); await C.saveSessions();
             toast('Backup restored'); route();
-          } catch (er) { toast('That file is not an Iron Log backup'); }
+          } catch (er) { toast('That file is not an LastSet backup'); }
         };
         $('#imp').onchange = async (e) => {
           const out = $('#imp-out'); out.innerHTML = '<span class="muted">Reading…</span>';

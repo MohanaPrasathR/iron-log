@@ -1,6 +1,6 @@
 {
-  "name": "Iron Log",
-  "short_name": "Iron Log",
+  "name": "LastSet",
+  "short_name": "LastSet",
   "description": "Gym workout log with progress charts",
   "start_url": "./index.html",
   "display": "standalone",

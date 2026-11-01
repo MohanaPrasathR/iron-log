@@ -1,4 +1,4 @@
-# Iron Log
+# LastSet
 
 A gym tracker that remembers what you lifted last time. Pick the muscles you are training today, get your exercises pre-filled with last session's weights, tick sets as you go, and add weight with one tap. Tracks progress (estimated 1RM, personal records), straps / wrist wraps, a rest stopwatch, and next-day soreness check-ins. It can also import messy gym notes from Google Keep (Takeout) and turn them into a clean history.
 

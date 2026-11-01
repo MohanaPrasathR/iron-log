@@ -12,4 +12,4 @@ http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': types[path.extname(f)] || 'application/octet-stream' });
     res.end(buf);
   });
-}).listen(port, () => console.log(`Iron Log running at http://localhost:${port}`));
+}).listen(port, () => console.log(`LastSet running at http://localhost:${port}`));

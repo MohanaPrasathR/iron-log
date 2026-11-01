@@ -1,4 +1,4 @@
-/* Iron Log core: storage, exercise grouping, progress analytics, charts. */
+/* LastSet core: storage, exercise grouping, progress analytics, charts. */
 (function () {
   'use strict';
   const P = window.GymParser;
