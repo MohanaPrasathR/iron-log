@@ -1,0 +1,557 @@
+/* Iron Log core: storage, exercise grouping, progress analytics, charts. */
+(function () {
+  'use strict';
+  const P = window.GymParser;
+
+  /* ---------- tiny helpers ---------- */
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const num = (n) => (n == null || isNaN(n) ? '' : String(Math.round(n * 100) / 100));
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const parseISO = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
+  const fmtDate = (iso, withYear = true) => { const d = parseISO(iso); return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}${withYear ? ' ' + d.getUTCFullYear() : ''}`; };
+  const fmtDay = (iso) => { const d = parseISO(iso); return `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getUTCDay()]} ${fmtDate(iso)}`; };
+  const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const daysBetween = (a, b) => Math.round((parseISO(b) - parseISO(a)) / 86400000);
+  const addDays = (iso, n) => { const d = parseISO(iso); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+
+  const UNIT_SHORT = { kg: 'kg', db: 'db', kb: 'kb', bb: 'bb', plate: ' plate', stack: ' stack', lb: 'lb', bw: 'bw' };
+  const wStr = (s) => (s.w == null ? '' : num(s.w) + (UNIT_SHORT[s.u] != null ? UNIT_SHORT[s.u] : s.u ? ' ' + s.u : ''));
+  const repStr = (s) => `${s.r == null ? '?' : num(s.r)}${s.r2 != null ? '/' + num(s.r2) : ''}${s.f ? 'f' : ''}`;
+  function fmtSets(sets, ex) {
+    if (!sets.length) return ex && ex.minutes != null ? `${num(ex.minutes)} min` : '';
+    const groups = [];
+    sets.forEach((s) => {
+      const k = wStr(s) + (s.warm ? '|w' : '');
+      const g = groups[groups.length - 1];
+      if (g && g.k === k) g.sets.push(s); else groups.push({ k, w: wStr(s), warm: !!s.warm, sets: [s] });
+    });
+    return groups.map((g) => `<span class="${g.warm ? 'warm' : ''}">${g.w ? esc(g.w) + ' × ' : ''}${g.sets.map((s) => esc(repStr(s))).join(', ')}${g.warm ? ' (warm-up)' : ''}</span>`).join('  ·  ');
+  }
+  function setsToText(sets) {
+    const out = []; let lastW = null;
+    sets.forEach((s) => {
+      const w = wStr(s);
+      if (w && w !== lastW) { out.push(w); lastW = w; }
+      out.push(repStr(s));
+    });
+    return out.join(' ').replace(/ (?=\d)/g, ' ').replace(/(\d+f?) (\d)/g, '$1, $2');
+  }
+
+  /* ---------- storage ---------- */
+  const mem = {};
+  let idb = null;
+  function openDB() {
+    return new Promise((resolve) => {
+      try {
+        const req = indexedDB.open('iron-log', 1);
+        req.onupgradeneeded = () => req.result.createObjectStore('kv');
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch (e) { resolve(null); }
+    });
+  }
+  const DB = {
+    async init() { idb = await openDB(); },
+    get(k) {
+      return new Promise((resolve) => {
+        if (!idb) { try { const v = localStorage.getItem('iron-log:' + k); resolve(v ? JSON.parse(v) : mem[k] || null); } catch (e) { resolve(mem[k] || null); } return; }
+        const r = idb.transaction('kv').objectStore('kv').get(k);
+        r.onsuccess = () => resolve(r.result == null ? null : r.result);
+        r.onerror = () => resolve(null);
+      });
+    },
+    set(k, v) {
+      return new Promise((resolve) => {
+        mem[k] = v;
+        if (!idb) { try { localStorage.setItem('iron-log:' + k, JSON.stringify(v)); } catch (e) { /* memory only */ } resolve(); return; }
+        const tx = idb.transaction('kv', 'readwrite');
+        tx.objectStore('kv').put(v, k);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+    },
+  };
+
+  /* ---------- state ---------- */
+  const S = { sessions: [], aliases: {}, names: {}, prefs: { always: ['Wrist curls'], support: { straps: false, wraps: false } }, G: new Map(), byDate: new Map(), fromSeed: false };
+
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  async function load() {
+    await DB.init();
+    let sessions = await DB.get('sessions');
+    if (!sessions || !sessions.length) {
+      sessions = clone((window.GYM_SEED && window.GYM_SEED.sessions) || []);
+      S.fromSeed = sessions.length > 0;
+      await DB.set('sessions', sessions);
+    }
+    S.sessions = sessions;
+    S.aliases = (await DB.get('aliases')) || {};
+    S.names = (await DB.get('names')) || {};
+    const pr = await DB.get('prefs'); if (pr) S.prefs = Object.assign(S.prefs, pr);
+    rebuild();
+  }
+  const saveSessions = () => DB.set('sessions', S.sessions).then(rebuild);
+  const savePrefs = () => DB.set('prefs', S.prefs);
+  const saveAliases = () => Promise.all([DB.set('aliases', S.aliases), DB.set('names', S.names)]).then(rebuild);
+
+  const canon = (key) => { let k = key, n = 0; while (S.aliases[k] && S.aliases[k] !== k && n++ < 20) k = S.aliases[k]; return k; };
+  const keyOf = (name) => canon(P.nameKey(name));
+
+  /* ---------- grouping + analytics ---------- */
+  function rebuild() {
+    S.sessions.sort((a, b) => a.date.localeCompare(b.date));
+    S.byDate = new Map(S.sessions.map((s) => [s.date, s]));
+    const G = new Map();
+    S.sessions.forEach((s) => {
+      s.exercises.forEach((ex, idx) => {
+        const base = P.nameKey(ex.name);
+        const key = canon(base);
+        let g = G.get(key);
+        if (!g) { g = { key, entries: [], variants: new Map() }; G.set(key, g); }
+        const st = P.exerciseStats(ex);
+        g.entries.push({ date: s.date, ex, idx, st, session: s });
+        const nm = P.tidyName(ex.name);
+        g.variants.set(nm, (g.variants.get(nm) || 0) + 1);
+      });
+    });
+    G.forEach((g) => {
+      const top = [...g.variants.entries()].sort((a, b) => b[1] - a[1])[0];
+      g.name = S.names[g.key] || (top ? top[0] : 'Unknown');
+      g.hasWeight = g.entries.some((e) => e.st.top > 0);
+      g.hasReps = g.entries.some((e) => e.st.reps > 0);
+      g.hasMinutes = g.entries.some((e) => e.ex.minutes != null);
+      // one point per date
+      const byDate = new Map();
+      g.entries.forEach((e) => {
+        const p = byDate.get(e.date) || { date: e.date, top: 0, topUnit: null, best1: 0, vol: 0, reps: 0, sets: 0, bestReps: 0, minutes: 0, entries: [] };
+        if (e.st.top > p.top) { p.top = e.st.top; p.topUnit = e.st.topUnit; }
+        p.best1 = Math.max(p.best1, e.st.best1);
+        p.bestReps = Math.max(p.bestReps, e.st.bestReps);
+        p.vol += e.st.vol; p.reps += e.st.reps; p.sets += e.st.sets;
+        if (e.ex.minutes != null) p.minutes += e.ex.minutes;
+        p.entries.push(e);
+        byDate.set(e.date, p);
+      });
+      g.series = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+      g.metric = g.hasWeight ? 'best1' : g.hasReps ? 'bestReps' : 'minutes';
+      let prev = 0;
+      g.series.forEach((p, i) => {
+        const v = p[g.metric];
+        p.pr = v > prev && i > 0 && prev > 0;
+        p.prevBest = prev;
+        if (v > prev) prev = v;
+      });
+      g.first = g.series[0] ? g.series[0].date : null;
+      g.last = g.series.length ? g.series[g.series.length - 1].date : null;
+      g.count = g.series.length;
+    });
+    S.G = G;
+  }
+
+  const groupsSorted = () => [...S.G.values()].filter((g) => g.key !== 'unknown').sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+
+  function lastPerformance(key, beforeDate) {
+    const g = S.G.get(key);
+    if (!g) return null;
+    const pts = g.series.filter((p) => !beforeDate || p.date < beforeDate);
+    const p = pts[pts.length - 1];
+    if (!p) return null;
+    const e = p.entries.find((x) => x.ex.sets.length) || p.entries[0];
+    return { date: p.date, ex: e.ex, session: e.session };
+  }
+
+  /* ---------- merge suggestions ---------- */
+  function lev(a, b, max) {
+    if (Math.abs(a.length - b.length) > max) return max + 1;
+    const dp = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+    for (let j = 1; j <= b.length; j++) dp[0][j] = j;
+    for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    return dp[a.length][b.length];
+  }
+  function mergeSuggestions() {
+    const gs = groupsSorted();
+    const out = [];
+    gs.forEach((small) => {
+      if (small.count > 3) return;
+      let best = null;
+      gs.forEach((big) => {
+        if (big === small || big.count <= small.count) return;
+        const a = small.key, b = big.key;
+        // only near-identical spellings: a different first letters (mid/wide, front/rear) means a different exercise
+        const d = lev(a, b, 2);
+        const score = d <= 1 && a.length >= 7 && a.slice(0, 2) === b.slice(0, 2) ? 1 : d === 2 && a.length >= 12 && a.slice(0, 3) === b.slice(0, 3) ? 2 : 99;
+        if (score < 99 && (!best || score < best.score || (score === best.score && big.count > best.big.count))) best = { score, big };
+      });
+      if (best) out.push({ from: small, to: best.big });
+    });
+    return out;
+  }
+
+  /* ---------- dashboard numbers ---------- */
+  function weekStart(iso) { const d = parseISO(iso); const wd = (d.getUTCDay() + 6) % 7; d.setUTCDate(d.getUTCDate() - wd); return d.toISOString().slice(0, 10); }
+  function dashboard() {
+    const sessions = S.sessions.filter((s) => s.exercises.some((e) => e.sets.length || e.minutes != null));
+    const today = todayISO();
+    const monthKey = (iso) => iso.slice(0, 7);
+    const perMonth = new Map();
+    sessions.forEach((s) => perMonth.set(monthKey(s.date), (perMonth.get(monthKey(s.date)) || 0) + 1));
+    const thisM = today.slice(0, 7);
+    const lastM = addDays(thisM + '-01', -1).slice(0, 7);
+    // weekly consistency over last 12 weeks
+    const weeks = new Set(sessions.map((s) => weekStart(s.date)));
+    let streak = 0;
+    let w = weekStart(today);
+    if (!weeks.has(w)) w = addDays(w, -7);
+    while (weeks.has(w)) { streak++; w = addDays(w, -7); }
+    let sets = 0, vol = 0;
+    S.G.forEach((g) => g.entries.forEach((e) => { sets += e.st.sets; vol += e.st.vol; }));
+
+    // PRs in the last 60 days, most recent first
+    const prs = [];
+    S.G.forEach((g) => {
+      if (g.key === 'unknown') return;
+      g.series.forEach((p) => {
+        if (p.pr && daysBetween(p.date, today) <= 60 && g.count >= 4) prs.push({ g, p });
+      });
+    });
+    prs.sort((a, b) => b.p.date.localeCompare(a.p.date) || b.g.count - a.g.count);
+
+    // most improved: estimated 1RM, early average vs recent best
+    const improved = [];
+    S.G.forEach((g) => {
+      if (!g.hasWeight || g.key === 'unknown') return;
+      const pts = g.series.filter((p) => p.best1 > 0);
+      if (pts.length < 6 || daysBetween(pts[0].date, pts[pts.length - 1].date) < 60) return;
+      const start = pts.slice(0, 2).reduce((a, p) => a + p.best1, 0) / 2;
+      const now = Math.max(...pts.slice(-3).map((p) => p.best1));
+      improved.push({ g, start, now, pct: (now - start) / start, pts });
+    });
+    improved.sort((a, b) => b.pct - a.pct);
+
+    return { sessions, perMonth, thisM, lastM, streak, sets, vol, prs, improved, today };
+  }
+
+  /* ---------- charts (SVG) ---------- */
+  const niceTicks = (min, max, n = 4) => {
+    if (min === max) { min -= 1; max += 1; }
+    const span = max - min, step0 = span / n, mag = Math.pow(10, Math.floor(Math.log10(step0)));
+    const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= step0) || step0;
+    const lo = Math.floor(min / step) * step, hi = Math.ceil(max / step) * step;
+    const t = []; for (let v = lo; v <= hi + 1e-9; v += step) t.push(Math.round(v * 1000) / 1000);
+    return t;
+  };
+
+  /* points: [{date, y, label, pr}] */
+  function lineChart(el, points, opts = {}) {
+    if (!points.length) { el.innerHTML = '<div class="empty">No data in this range.</div>'; return; }
+    const W = 720, H = opts.height || 260, m = { l: 44, r: 14, t: 14, b: 28 };
+    const xs = points.map((p) => parseISO(p.date).getTime());
+    let x0 = Math.min(...xs), x1 = Math.max(...xs);
+    if (x0 === x1) { x0 -= 86400000 * 15; x1 += 86400000 * 15; }
+    const ys = points.map((p) => p.y);
+    const ticks = niceTicks(Math.min(...ys, opts.zero ? 0 : Infinity), Math.max(...ys));
+    const y0 = ticks[0], y1 = ticks[ticks.length - 1];
+    const X = (t) => m.l + ((t - x0) / (x1 - x0)) * (W - m.l - m.r);
+    const Y = (v) => H - m.b - ((v - y0) / (y1 - y0 || 1)) * (H - m.t - m.b);
+    const color = opts.color || 'var(--chart1)';
+    let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opts.label || 'chart')}">`;
+    ticks.forEach((t) => { svg += `<line class="grid-line" x1="${m.l}" x2="${W - m.r}" y1="${Y(t)}" y2="${Y(t)}"/><g class="axis"><text x="${m.l - 6}" y="${Y(t) + 4}" text-anchor="end">${num(t)}</text></g>`; });
+    // x ticks: up to 6 evenly spaced
+    const nx = Math.min(6, Math.max(2, Math.floor((W - m.l - m.r) / 110)));
+    for (let i = 0; i <= nx; i++) {
+      const t = x0 + ((x1 - x0) * i) / nx, d = new Date(t);
+      svg += `<g class="axis"><text x="${X(t)}" y="${H - 8}" text-anchor="${i === 0 ? 'start' : i === nx ? 'end' : 'middle'}">${MONTHS[d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(2)}</text></g>`;
+    }
+    const path = points.map((p, i) => `${i ? 'L' : 'M'}${X(xs[i]).toFixed(1)},${Y(p.y).toFixed(1)}`).join('');
+    svg += `<path d="${path}" fill="none" stroke="${color}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" opacity=".9"/>`;
+    const show = points.length <= 90;
+    points.forEach((p, i) => {
+      if (show || p.pr) svg += `<circle cx="${X(xs[i]).toFixed(1)}" cy="${Y(p.y).toFixed(1)}" r="${p.pr ? 4.5 : 3}" fill="${p.pr ? color : 'var(--surface)'}" stroke="${color}" stroke-width="2"/>`;
+    });
+    svg += '<line class="hover-line" y1="' + m.t + '" y2="' + (H - m.b) + '" stroke="var(--muted)" stroke-dasharray="3 3" style="display:none"/></svg><div class="tip" hidden></div>';
+    el.classList.add('chart');
+    el.innerHTML = svg;
+    const svgEl = el.querySelector('svg'), tip = el.querySelector('.tip'), hl = el.querySelector('.hover-line');
+    const move = (ev) => {
+      const r = svgEl.getBoundingClientRect();
+      const cx = ((ev.clientX - r.left) / r.width) * W;
+      let bi = 0, bd = Infinity;
+      xs.forEach((x, i) => { const d = Math.abs(X(x) - cx); if (d < bd) { bd = d; bi = i; } });
+      const p = points[bi];
+      tip.hidden = false;
+      tip.innerHTML = `<b>${esc(fmtDate(p.date))}</b><br>${p.label}`;
+      const px = (X(xs[bi]) / W) * r.width;
+      tip.style.left = Math.min(Math.max(px, 60), r.width - 60) + 'px';
+      tip.style.top = (Y(p.y) / H) * r.height + 'px';
+      hl.setAttribute('x1', X(xs[bi])); hl.setAttribute('x2', X(xs[bi])); hl.style.display = '';
+    };
+    const leave = () => { tip.hidden = true; hl.style.display = 'none'; };
+    svgEl.addEventListener('pointermove', move);
+    svgEl.addEventListener('pointerdown', move);
+    svgEl.addEventListener('pointerleave', leave);
+  }
+
+  function barChart(el, bars, opts = {}) {
+    // bars: [{label, value, sub}]
+    const W = 720, H = opts.height || 180, m = { l: 30, r: 6, t: 10, b: 24 };
+    const max = Math.max(1, ...bars.map((b) => b.value));
+    const ticks = niceTicks(0, max, 3), top = ticks[ticks.length - 1];
+    const bw = (W - m.l - m.r) / bars.length;
+    let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opts.label || 'bar chart')}">`;
+    ticks.forEach((t) => { const y = H - m.b - (t / top) * (H - m.t - m.b); svg += `<line class="grid-line" x1="${m.l}" x2="${W - m.r}" y1="${y}" y2="${y}"/><g class="axis"><text x="${m.l - 5}" y="${y + 4}" text-anchor="end">${t}</text></g>`; });
+    const every = Math.ceil(bars.length / 10);
+    bars.forEach((b, i) => {
+      const h = (b.value / top) * (H - m.t - m.b), x = m.l + i * bw;
+      svg += `<rect x="${x + bw * 0.12}" y="${H - m.b - h}" width="${bw * 0.76}" height="${Math.max(h, b.value ? 1 : 0)}" rx="2" fill="var(--chart1)"><title>${esc(b.sub || b.label)}: ${b.value}</title></rect>`;
+      if (i % every === 0) svg += `<g class="axis"><text x="${x + bw / 2}" y="${H - 8}" text-anchor="middle">${esc(b.label)}</text></g>`;
+    });
+    el.classList.add('chart');
+    el.innerHTML = svg + '</svg>';
+  }
+
+  function heatmap(el, counts, today) {
+    // counts: Map iso -> intensity (number). 53 weeks ending this week.
+    const cell = 12, gap = 3, weeks = 53;
+    const start = addDays(weekStart(today), -7 * (weeks - 1));
+    const vals = [...counts.values()].filter((v) => v > 0).sort((a, b) => a - b);
+    const q = (p) => vals[Math.floor((vals.length - 1) * p)] || 0;
+    const t1 = q(0.33), t2 = q(0.66);
+    const lvl = (v) => (!v ? 0 : v <= t1 ? 1 : v <= t2 ? 2 : v <= q(0.95) ? 3 : 4);
+    const W = weeks * (cell + gap) + 28, H = 7 * (cell + gap) + 18;
+    let svg = `<svg class="heat" viewBox="0 0 ${W} ${H}" role="img" aria-label="Workout calendar for the last year">`;
+    let lastMonth = -1;
+    for (let w = 0; w < weeks; w++) {
+      const wd = addDays(start, w * 7), mo = parseISO(wd).getUTCMonth();
+      if (mo !== lastMonth) { svg += `<g class="axis"><text x="${28 + w * (cell + gap)}" y="10">${MONTHS[mo]}</text></g>`; lastMonth = mo; }
+      for (let d = 0; d < 7; d++) {
+        const iso = addDays(wd, d);
+        if (iso > today) continue;
+        const v = counts.get(iso) || 0;
+        svg += `<rect x="${28 + w * (cell + gap)}" y="${16 + d * (cell + gap)}" width="${cell}" height="${cell}" fill="var(--heat${lvl(v)})"><title>${esc(fmtDay(iso))}${v ? ' · ' + v + ' sets' : ''}</title></rect>`;
+      }
+    }
+    ['Mon', 'Wed', 'Fri'].forEach((n, i) => { svg += `<g class="axis"><text x="0" y="${16 + i * 2 * (cell + gap) + 10}">${n}</text></g>`; });
+    el.innerHTML = svg + '</svg>';
+  }
+
+  function sparkline(values, w = 90, h = 26) {
+    if (values.length < 2) return '';
+    const mn = Math.min(...values), mx = Math.max(...values), span = mx - mn || 1;
+    const pts = values.map((v, i) => `${((i / (values.length - 1)) * (w - 4) + 2).toFixed(1)},${(h - 3 - ((v - mn) / span) * (h - 6)).toFixed(1)}`).join(' ');
+    return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="var(--chart1)" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+  }
+
+  /* ---------- zip reader (for Google Takeout .zip) ---------- */
+  async function readZipJson(file) {
+    const buf = await file.arrayBuffer();
+    const dv = new DataView(buf), u8 = new Uint8Array(buf);
+    let e = u8.length - 22;
+    while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+    if (e < 0) throw new Error('Not a zip file');
+    const count = dv.getUint16(e + 10, true);
+    let p = dv.getUint32(e + 16, true);
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      if (dv.getUint32(p, true) !== 0x02014b50) break;
+      const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+      const nlen = dv.getUint16(p + 28, true), elen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
+      const off = dv.getUint32(p + 42, true);
+      const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nlen));
+      p += 46 + nlen + elen + clen;
+      if (!/\/Keep\/[^/]+\.json$/i.test(name) && !/^Keep\/[^/]+\.json$/i.test(name)) continue;
+      const ln = dv.getUint16(off + 26, true), le = dv.getUint16(off + 28, true);
+      const data = u8.subarray(off + 30 + ln + le, off + 30 + ln + le + csize);
+      let bytes = data;
+      if (method === 8) {
+        const ds = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+        bytes = new Uint8Array(await new Response(ds).arrayBuffer());
+      }
+      out.push({ name, text: new TextDecoder().decode(bytes) });
+    }
+    return out;
+  }
+
+  /* ---------- import ---------- */
+  async function importKeepTexts(items) {
+    // items: [{name, text}] of Keep JSON files
+    const report = { notes: 0, skipped: 0, days: 0, added: 0, replaced: 0, kept: 0, warnings: [] };
+    const found = new Map();
+    items.forEach((it) => {
+      let j; try { j = JSON.parse(it.text); } catch (e) { report.skipped++; return; }
+      const text = j.textContent || (j.listContent || []).map((x) => x.text).join('\n');
+      const r = P.parseNote(text || '', { title: j.title || it.name });
+      if (!r.days.length) { report.skipped++; return; }
+      report.notes++;
+      r.warnings.forEach((w) => report.warnings.push(`${j.title || it.name}: ${w}`));
+      r.days.forEach((d) => { const old = found.get(d.date); if (!old || d.rawText.length > old.rawText.length) found.set(d.date, d); });
+    });
+    found.forEach((d) => {
+      report.days++;
+      const cur = S.byDate.get(d.date);
+      if (!cur) { S.sessions.push(d); report.added++; }
+      else if (cur.src === 'keep' && !cur.edited) { S.sessions[S.sessions.indexOf(cur)] = d; report.replaced++; }
+      else report.kept++;
+    });
+    await saveSessions();
+    return report;
+  }
+
+  /* ---------- straps / wrist wraps ---------- */
+  function supportFromText(text) {
+    const t = (text || '').toLowerCase(), out = [];
+    const noStraps = /\b(wos|w\/o|without straps?|no straps?|not (using )?straps?)\b/.test(t);
+    if (!noStraps && /\b(ws|w ?straps?|with straps?|straps?|wstraps?)\b/.test(t)) out.push('straps');
+    const noWraps = /\b(not|no|without|wo) (the )?wrist (supports?|wraps?)\b/.test(t);
+    if (!noWraps && /\bwrist (supports?|wraps?)\b|\bwraps?\b/.test(t)) out.push('wraps');
+    return out;
+  }
+  const GRIP_LIFT = /\b(rows?|pull ?downs?|pulldowns?|pull ?ups?|shrugs?|rdl|deadlift\w*|lat|t ?bar|tbar|pullovers?)\b/i;
+  /* what you used for this exercise: set explicitly in the app, else read from the note text */
+  function supportOf(ex, session) {
+    if (Array.isArray(ex.support)) return ex.support;
+    const own = supportFromText([ex.raw, ex.name, ex.note].join(' '));
+    if (own.length) return own;
+    if (/\b(wos|without straps?|no straps?)\b/i.test([ex.raw, ex.name].join(' '))) return [];
+    if (session) {
+      const head = (session.rawText || '').split('\n')[0] || '';
+      const dayText = [head, session.label, session.note].join(' ');
+      const day = supportFromText(dayText);
+      if (/\bw(ith)?\s*str\b/i.test(dayText) && !day.includes('straps')) day.push('straps');
+      return day.filter((x) => x !== 'straps' || muscleOf(ex.name) === 'Back' || GRIP_LIFT.test(ex.name));
+    }
+    return [];
+  }
+  const SUPPORT_LABEL = { straps: 'Straps', wraps: 'Wrist wraps' };
+  const supportChips = (ex, session) => supportOf(ex, session).map((k) => `<span class="chip sup">${SUPPORT_LABEL[k]}</span>`).join('');
+
+/* ---------- muscle groups (guessed from the exercise name) ---------- */
+  const MUSCLE_RULES = [
+    ['Cardio', /\b(cardio|bike|cycl\w*|cycle|air ?dyne|ar dyne|fan bike|treadmill|run\w*|jog\w*|swim\w*|walk|stair\w*|rowing machine)\b/],
+    ['Neck', /\bneck\b/],
+    ['Abs', /\b(abs?|crunch\w*|leg raise\w*|raise leg|oblique\w*|plank|roller|hanging|twist|sit ?ups?|v ups?|knee raise\w*|cable rotation|woodchop\w*)\b/],
+    ['Shoulders', /\b(shoulder|sh press|ohp|arnold|lateral\w*|front raise\w*|rear (delt|fly|flies|flye\w*|pec)|face ?pulls?|upright|shrug\w*|y t raise|lu raise\w*|delt\w*|military|stn v|standing v|rev(erse)? (db )?(fly|flies|flyew*)|internal|external|rotator)\b/],
+    ['Legs', /\b(legs?|squat\w*|lunge\w*|calf|calves|calve|adductor\w*|abductor\w*|hip thrust\w*|rdl|deadlift\w*|glute\w*|hamstring\w*|hack\w*|step ups?|sumo|quad\w*|goblet|pendulum|farmers?|kb swing\w*|kettlebell swing\w*|leg press\w*)\b/],
+    ['Arms', /\b(curl\w*|curls?|tri\w*|bi|skull\w*|pushdown\w*|push ?downs?|rope|ohe|preacher|hammer|kick ?bags?|kickbacks?|extensors?|flexors?|wrist|forearm\w*|biceps?|triceps?|concentration|spider|zottman|zotmann|bar push|brachiow*|close (grip )?press|ez|reverse (bb|ez|barbell)|rev (bb|ez))\b/],
+    ['Back', /\b(rows?|pull ?ups?|chin ?ups?|pull ?downs?|pulldowns?|lat|lats|t ?bar|tbar|hyper\w*|pullovers?|pull overs?|back|seated row\w*|straight arm|scapula\w*|inverted)\b/],
+    ['Chest', /\b(press\w*|pec|pecs|fl(y|ies|yes|ye)|chest|push ?ups?|dips?|svend|crossover\w*|smith)\b/],
+  ];
+  const MUSCLES = ['Chest', 'Back', 'Shoulders', 'Arms', 'Legs', 'Abs', 'Neck', 'Cardio'];
+  const SMALL_MUSCLES = new Set(['Abs', 'Neck', 'Cardio']);
+  const muscleCache = new Map();
+  function muscleOf(name) {
+    const s = String(name || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (muscleCache.has(s)) return muscleCache.get(s);
+    let res = 'Other';
+    for (const [m, re] of MUSCLE_RULES) if (re.test(s)) { res = m; break; }
+    muscleCache.set(s, res);
+    return res;
+  }
+  const hasWork = (e) => e.sets.length > 0 || e.minutes != null;
+  /* last date each muscle was properly trained (2+ exercises, or any for abs/neck/cardio) */
+  function muscleLast() {
+    const out = {};
+    S.sessions.forEach((s) => {
+      const c = {};
+      s.exercises.forEach((e) => { if (hasWork(e)) { const m = muscleOf(e.name); c[m] = (c[m] || 0) + 1; } });
+      Object.keys(c).forEach((m) => { if (c[m] >= (SMALL_MUSCLES.has(m) ? 1 : 2)) out[m] = s.date; });
+    });
+    return out;
+  }
+  /* Starter exercises so a brand-new account still has something to train: [name, unit] */
+  const LIBRARY = {
+    Chest: [['Flat bench press', 'bb'], ['Incline dumbbell press', 'db'], ['Incline machine press', 'kg'], ['Pec fly machine', 'kg'], ['Cable crossover', 'kg'], ['Decline press', 'kg'], ['Dips', 'bw'], ['Push ups', 'bw']],
+    Back: [['Pull ups', 'bw'], ['Lat pulldown', 'kg'], ['Seated cable row', 'kg'], ['Barbell row', 'bb'], ['One-arm dumbbell row', 'db'], ['T-bar row', 'kg'], ['Straight-arm pulldown', 'kg'], ['Hyperextension', 'kg']],
+    Shoulders: [['Shoulder press', 'db'], ['Lateral raises', 'db'], ['Front raises', 'db'], ['Rear delt fly', 'db'], ['Face pulls', 'kg'], ['Shrugs', 'db'], ['Arnold press', 'db'], ['Upright row', 'bb']],
+    Arms: [['Barbell curl', 'bb'], ['Dumbbell curl', 'db'], ['Hammer curl', 'db'], ['Incline dumbbell curl', 'db'], ['Preacher curl', 'bb'], ['Triceps pushdown', 'kg'], ['Skull crushers', 'bb'], ['Overhead triceps extension', 'db'], ['Wrist curls', 'db'], ['Reverse curl', 'bb']],
+    Legs: [['Squat', 'bb'], ['Leg press', 'kg'], ['Romanian deadlift', 'bb'], ['Leg extension', 'kg'], ['Leg curl', 'kg'], ['Hip thrust', 'bb'], ['Calf raises', 'kg'], ['Lunges', 'db'], ['Adductor machine', 'kg'], ['Abductor machine', 'kg']],
+    Abs: [['Crunches', 'bw'], ['Hanging leg raises', 'bw'], ['Cable crunch', 'kg'], ['Ab roller', 'bw'], ['Russian twist', 'kg']],
+    Neck: [['Neck crunches', 'kg'], ['Neck extension', 'kg']],
+    Cardio: [['Cycling', 'min'], ['Treadmill', 'min'], ['Rowing machine', 'min'], ['Air bike', 'min'], ['Swimming', 'min']],
+  };
+  const LIB_UNIT = new Map();
+  Object.keys(LIBRARY).forEach((m) => LIBRARY[m].forEach(([n, u]) => LIB_UNIT.set(P.nameKey(n), u)));
+  /* a good weight unit for an exercise you have never logged */
+  function defaultUnitFor(name) {
+    let u = LIB_UNIT.get(P.nameKey(name)) || 'kg';
+    if (u === 'bw') u = 'kg';
+    if ((S.prefs.defaultUnit || 'kg') === 'lb' && ['kg', 'db', 'bb'].includes(u)) u = 'lb';
+    return u;
+  }
+  /* the exercises you did the last time you trained this muscle, in order; starter ones for new accounts */
+  function exercisesFor(muscle, beforeDate) {
+    const need = SMALL_MUSCLES.has(muscle) ? 1 : 3;
+    for (let i = S.sessions.length - 1; i >= 0; i--) {
+      const s = S.sessions[i];
+      if (s.date >= beforeDate) continue;
+      const all = s.exercises.filter(hasWork);
+      const mine = all.filter((e) => muscleOf(e.name) === muscle);
+      if (mine.length >= need || (mine.length >= 1 && mine.length / all.length >= 0.5)) {
+        const seen = new Set(), names = [];
+        mine.forEach((e) => { const k = keyOf(e.name); if (!seen.has(k)) { seen.add(k); names.push(S.G.has(k) ? S.G.get(k).name : P.tidyName(e.name)); } });
+        return names;
+      }
+    }
+    const own = groupsSorted().filter((g) => muscleOf(g.name) === muscle).slice(0, 6).map((g) => g.name);
+    if (own.length >= 3) return own;
+    const have = new Set(own.map((n) => keyOf(n)));
+    const starter = (LIBRARY[muscle] || []).map(([n]) => n).filter((n) => !have.has(keyOf(n))).slice(0, 5 - own.length);
+    return own.concat(starter);
+  }
+  /* "also common" shortcuts: your own frequent exercises, topped up with starter ones */
+  function suggestFor(muscles, exclude) {
+    const cutoff = addDays(todayISO(), -200);
+    const own = groupsSorted().filter((g) => muscles.includes(muscleOf(g.name)) && g.last >= cutoff && !exclude.has(g.key)).slice(0, 10);
+    if (own.length >= 6) return own;
+    const seen = new Set([...exclude, ...own.map((g) => g.key)]);
+    const extra = [];
+    muscles.forEach((m) => (LIBRARY[m] || []).forEach(([n]) => { const k = keyOf(n); if (!seen.has(k)) { seen.add(k); extra.push({ name: n, key: k }); } }));
+    return own.concat(extra).slice(0, 10);
+  }
+
+  /* ---------- next-day soreness check-in ---------- */
+  const SORE_LEVELS = [
+    { v: 0, label: 'Not sore', note: 'Could push harder next time.' },
+    { v: 1, label: 'Mild', note: 'A light stimulus.' },
+    { v: 2, label: 'Good sore', note: 'Good session: you hit it properly.' },
+    { v: 3, label: 'Very sore', note: 'Great session, but recover well.' },
+  ];
+  /* muscles a workout actually trained (2+ exercises, or any for abs/neck) */
+  function sessionMuscles(s) {
+    const c = {};
+    s.exercises.forEach((e) => { if (hasWork(e)) { const m = muscleOf(e.name); c[m] = (c[m] || 0) + 1; } });
+    return MUSCLES.filter((m) => m !== 'Cardio' && c[m] >= (SMALL_MUSCLES.has(m) ? 1 : 2));
+  }
+  /* the most recent workout from the last 3 days that has not had its check-in yet */
+  function pendingSoreness() {
+    const today = todayISO();
+    for (let i = S.sessions.length - 1; i >= 0; i--) {
+      const s = S.sessions[i];
+      if (s.date >= today) continue;
+      if (daysBetween(s.date, today) > 3) return null;
+      const ms = sessionMuscles(s);
+      if (!ms.length || s.soreSkipped) continue;
+      const open = ms.filter((m) => !s.soreness || s.soreness[m] == null);
+      if (open.length) return { session: s, muscles: ms, open };
+    }
+    return null;
+  }
+  async function setSoreness(date, muscle, level) {
+    const s = S.byDate.get(date); if (!s) return;
+    s.soreness = Object.assign({}, s.soreness || {});
+    if (level == null) delete s.soreness[muscle]; else s.soreness[muscle] = level;
+    s.edited = true;
+    await saveSessions();
+  }
+
+  window.Core = {
+    SORE_LEVELS, sessionMuscles, pendingSoreness, setSoreness,
+    supportOf, supportFromText, supportChips, SUPPORT_LABEL, savePrefs,
+    MUSCLES, SMALL_MUSCLES, muscleOf, muscleLast, exercisesFor, suggestFor, LIBRARY, defaultUnitFor,
+    P, esc, num, fmtDate, fmtDay, parseISO, todayISO, daysBetween, addDays, weekStart, MONTHS,
+    wStr, repStr, fmtSets, setsToText,
+    S, DB, load, saveSessions, saveAliases, rebuild, canon, keyOf, groupsSorted, lastPerformance, mergeSuggestions,
+    dashboard, lineChart, barChart, heatmap, sparkline, readZipJson, importKeepTexts, clone,
+  };
+})();
