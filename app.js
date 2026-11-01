@@ -665,6 +665,12 @@
         <p>${S.sessions.length} workout days · ${C.groupsSorted().length} exercises · ${S.sessions.reduce((a, s) => a + s.exercises.reduce((b, e) => b + e.sets.length, 0), 0).toLocaleString()} sets.${S.fromSeed ? ' Loaded from your Google Keep export.' : ''}</p>
         <p class="muted small">Everything is stored privately in this browser. Nothing is uploaded anywhere.</p>
         <div class="actions-inline"><button class="btn" data-act="backup">Download backup (.json)</button><label class="btn">Restore backup<input type="file" id="restore" accept=".json" hidden></label><button class="btn" data-act="csv">Export sets (.csv)</button></div></div>
+      <div class="card" style="margin-bottom:12px"><h2>Add a day from your notes</h2>
+        <p class="muted small">Copy the lines of one workout from Google Keep (or any notes app), choose the date, and paste. Write them the way you always do, for example <code>Hammer curls 15db 12r, 10r</code>.</p>
+        <div class="form-row"><label class="field"><span>Date of the workout</span><input type="date" id="note-date" value="${esc(C.addDays(C.todayISO(), -1))}"></label><label class="field"><span>Label (optional)</span><input id="note-label" placeholder="Legs, Push…"></label></div>
+        <label class="field"><span>Paste the workout lines here</span><textarea id="note-text" rows="6" placeholder="Hyperextension 25kgs 15r,12r,12r&#10;Neck crunches 5kgs 25r,25r" aria-label="Workout lines"></textarea></label>
+        <div id="note-prev" style="margin-top:8px"></div>
+        <button class="btn primary" id="note-go" style="margin-top:8px">Add this day</button></div>
       <div class="card" style="margin-bottom:12px"><h2>Move workouts from another device</h2>
         <p class="muted small">Easiest way to bring your latest workouts across, with no files. On the old one tap <b>Copy</b>; on the new one paste below and tap <b>Import</b>.</p>
         <button class="btn" id="copy-recent">Copy my recent workouts</button>
@@ -724,6 +730,30 @@
         const say = (r) => (r.added || r.updated ? `Imported ${r.added} new day${r.added === 1 ? '' : 's'}${r.updated ? ` and updated ${r.updated}` : ''}` : 'Nothing new: everything was already here');
         $('#restore').onchange = async (e) => {
           try { toast(say(await importBackup(JSON.parse(await e.target.files[0].text())))); route(); } catch (er) { toast('That file is not a LastSet backup'); }
+        };
+        /* paste one workout straight from a notes app: understood the same way as your Keep notes */
+        const notePreview = () => {
+          const day = P.parseDayBody($('#note-text').value.split('\n'));
+          if (!day.exercises.length && day.label) day.exercises.push({ name: day.label, sets: [], raw: day.label });
+          $('#note-prev').innerHTML = day.exercises.length ? day.exercises.map((e) => `<div class="ex-card"><b>${esc(P.tidyName(e.name))}</b>${e.check ? ' <span class="flag">check</span>' : ''}<div class="sets">${fmtSets(e.sets, e) || '<span class="muted">no sets understood</span>'}</div></div>`).join('') : '';
+          return day;
+        };
+        $('#note-text').oninput = notePreview;
+        $('#note-go').onclick = async () => {
+          const date = $('#note-date').value;
+          if (!date) { toast('Choose the date of the workout'); return; }
+          const day = notePreview();
+          const exs = day.exercises.filter((e) => e.sets.length || e.minutes != null);
+          if (!exs.length) { toast('Paste the workout lines first'); return; }
+          exs.forEach((e) => { delete e.check; });
+          delete S.deleted[date];
+          let s = S.byDate.get(date);
+          if (!s) { s = { date, label: $('#note-label').value.trim() || day.label || '', note: day.note || '', exercises: [], rawText: '', src: 'app', srcNote: 'pasted' }; S.sessions.push(s); }
+          else if (!s.label) s.label = $('#note-label').value.trim() || day.label || '';
+          s.exercises.push(...exs); s.edited = true;
+          await C.saveSessions();
+          toast(`Added ${exs.length} exercise${exs.length === 1 ? '' : 's'} to ${fmtDate(date)}`);
+          location.hash = '#/day/' + date;
         };
         $('#paste-go').onclick = async () => {
           const raw = $('#paste-box').value.trim();
