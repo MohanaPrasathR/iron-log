@@ -611,7 +611,128 @@
     await saveSessions();
   }
 
+  /* ---------- what's next: learns your split ----------
+     Groups recent workouts into "day types" (Legs, Back, ...) by the exercises they share,
+     learns the order you rotate through them, and spots A/B versions of the same day
+     (week 1 one set of exercises, week 2 another). Works for any split, nothing hard-coded. */
+  const SPLIT_DAYS = 240, SPLIT_JOIN = 0.34;
+  function dayProfile(s) {
+    const work = s.exercises.filter(hasWork);
+    const keys = new Set(), mv = {};
+    work.forEach((e) => { keys.add(keyOf(e.name)); const m = muscleOf(e.name); if (m !== 'Other') mv[m] = (mv[m] || 0) + 1; });
+    return { s, keys, mv };
+  }
+  /* names in notes vary ("W Pullups" / "Pull upsW ws", "In Adductor" / "Adductor in"), so compare loosely */
+  const matchCache = new Map();
+  function exMatch(a, b) {
+    if (a === b) return true;
+    const ck = a < b ? a + '|' + b : b + '|' + a;
+    if (matchCache.has(ck)) return matchCache.get(ck);
+    const short = a.length <= b.length ? a : b, long = short === a ? b : a;
+    let ok = false;
+    if (short.length >= 4) {
+      let lcs = 0; // longest common substring
+      for (let i = 0; i < short.length && lcs < short.length - i; i++) for (let j = short.length; j > i + lcs; j--) if (long.includes(short.slice(i, j))) { lcs = j - i; break; }
+      if (lcs / short.length >= 0.7 && lcs >= 4) ok = true;
+      if (!ok) {
+        const bg = (s) => { const m = new Map(); for (let i = 0; i < s.length - 1; i++) { const g = s.slice(i, i + 2); m.set(g, (m.get(g) || 0) + 1); } return m; };
+        const x = bg(a), y = bg(b); let n = 0; x.forEach((c, g) => { n += Math.min(c, y.get(g) || 0); });
+        ok = (2 * n) / (a.length + b.length - 2) >= 0.7;
+      }
+    }
+    matchCache.set(ck, ok);
+    return ok;
+  }
+  const jacc = (a, b) => {
+    if (!a.size || !b.size) return 0;
+    let m = 0, n = 0;
+    a.forEach((k) => { if (b.has(k) || [...b].some((x) => exMatch(k, x))) m++; });
+    b.forEach((k) => { if (a.has(k) || [...a].some((x) => exMatch(k, x))) n++; });
+    const inter = (m + n) / 2;
+    return inter / (a.size + b.size - inter);
+  };
+  const cosMv = (a, b) => { let d = 0, x = 0, y = 0; Object.keys(a).forEach((k) => { x += a[k] * a[k]; if (b[k]) d += a[k] * b[k]; }); Object.keys(b).forEach((k) => { y += b[k] * b[k]; }); return x && y ? d / Math.sqrt(x * y) : 0; };
+  const daySim = (a, b) => 0.6 * jacc(a.keys, b.keys) + 0.4 * cosMv(a.mv, b.mv);
+  function splitModel(beforeDate) {
+    const from = addDays(beforeDate, -SPLIT_DAYS);
+    const items = S.sessions.filter((s) => s.date < beforeDate && s.date >= from && s.exercises.filter(hasWork).length >= 3).map(dayProfile);
+    const clusters = [];
+    items.forEach((it) => {
+      let best = null, bs = 0;
+      clusters.forEach((c) => {
+        const rec = c.members.slice(-4);
+        const v = rec.reduce((a, m) => a + daySim(it, m), 0) / rec.length;
+        if (v > bs) { bs = v; best = c; }
+      });
+      if (best && bs >= SPLIT_JOIN) { best.members.push(it); it.c = best; } else { const c = { id: clusters.length, members: [it] }; clusters.push(c); it.c = c; }
+    });
+    clusters.forEach((c) => {
+      const mv = {};
+      c.members.forEach((m) => Object.keys(m.mv).forEach((k) => { mv[k] = (mv[k] || 0) + m.mv[k]; }));
+      const tot = Object.values(mv).reduce((a, b) => a + b, 0) || 1;
+      const top = Object.keys(mv).sort((a, b) => mv[b] - mv[a]).filter((k, i) => i === 0 || mv[k] / tot >= 0.22).slice(0, 3);
+      c.name = top.length ? top.join(' + ') : 'Mixed';
+      c.last = c.members[c.members.length - 1].s.date;
+    });
+    return { items, clusters };
+  }
+  /* which version of a day type comes next: the one from 2 times ago if you alternate, else the last one */
+  function dayVersion(c) {
+    const m = c.members.slice(-6).reverse(); // m[0] = most recent
+    if (m.length < 2) return { base: m[0], alt: null, alternating: false };
+    const avg = (pairs) => { const v = pairs.filter(([a, b]) => a && b).map(([a, b]) => jacc(a.keys, b.keys)); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+    const lag1 = avg([[m[0], m[1]], [m[1], m[2]], [m[2], m[3]]]);
+    const lag2 = avg([[m[0], m[2]], [m[1], m[3]]]);
+    const alternating = lag2 != null && lag1 != null && lag2 - lag1 >= 0.12;
+    return alternating ? { base: m[1], alt: m[0], alternating } : { base: m[0], alt: jacc(m[0].keys, m[1].keys) < 0.6 ? m[1] : null, alternating };
+  }
+  function dayNames(item) {
+    const seen = new Set(), out = [];
+    item.s.exercises.filter(hasWork).forEach((e) => { const k = keyOf(e.name); if (!seen.has(k)) { seen.add(k); out.push(S.G.has(k) ? S.G.get(k).name : P.tidyName(e.name)); } });
+    return out;
+  }
+  /* cached until the data changes (rebuild() makes a new S.G) */
+  let predMemo = { d: '', g: null, v: null };
+  function predictDay(beforeDate) {
+    if (predMemo.d === beforeDate && predMemo.g === S.G) return predMemo.v;
+    const v = predictDayRaw(beforeDate);
+    predMemo = { d: beforeDate, g: S.G, v };
+    return v;
+  }
+  function predictDayRaw(beforeDate) {
+    const { items, clusters } = splitModel(beforeDate);
+    if (items.length < 6) return null;
+    const n = items.length, last = items[n - 1].c;
+    const active = clusters.filter((c) => c.members.length >= 2 && daysBetween(c.last, beforeDate) <= 60);
+    if (!active.length) return null;
+    // how many workouts ago each day type was last done
+    const since = new Map();
+    for (let i = n - 1; i >= 0; i--) if (!since.has(items[i].c)) since.set(items[i].c, n - 1 - i);
+    // what usually follows the type you did last (recent history counts more)
+    const votes = new Map(); let vt = 0;
+    for (let i = 1; i < n; i++) if (items[i - 1].c === last) { const w = Math.pow(0.97, n - 1 - i); votes.set(items[i].c, (votes.get(items[i].c) || 0) + w); vt += w; }
+    const maxSince = Math.max(1, ...active.map((c) => since.get(c) || 0));
+    const score = (c) => (vt ? (votes.get(c) || 0) / vt : 0) + 0.45 * ((since.get(c) || 0) / maxSince) - (c === last ? 0.6 : 0);
+    const ranked = active.slice().sort((a, b) => score(b) - score(a));
+    const pick = ranked[0];
+    const vote = vt ? (votes.get(pick) || 0) / vt : 0;
+    const describe = (c) => {
+      const v = dayVersion(c);
+      return { id: c.id, name: c.name, last: c.last, count: c.members.length, alternating: v.alternating,
+        base: { date: v.base.s.date, names: dayNames(v.base) },
+        alt: v.alt ? { date: v.alt.s.date, names: dayNames(v.alt) } : null };
+    };
+    return {
+      pick: describe(pick),
+      after: last.name, afterDate: items[n - 1].s.date,
+      reason: vote >= 0.4 ? 'after' : 'due',
+      sure: vote >= 0.6 ? 'high' : vote >= 0.35 ? 'medium' : 'low',
+      others: ranked.slice(1).map(describe),
+    };
+  }
+
   window.Core = {
+    predictDay, splitModel, _jacc: jacc,
     SORE_LEVELS, sessionMuscles, pendingSoreness, setSoreness,
     supportOf, supportFromText, supportChips, SUPPORT_LABEL, savePrefs,
     MUSCLES, SMALL_MUSCLES, muscleOf, muscleLast, exercisesFor, suggestFor, LIBRARY, defaultUnitFor,

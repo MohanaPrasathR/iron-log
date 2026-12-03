@@ -29,6 +29,16 @@
   <a href="#/log" data-r="log"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Log</a>
   <a href="#/manage" data-r="manage"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>Manage</a>
 </nav>
+<div id="tray" class="tray" hidden>
+  <button class="btn primary finish-btn" id="tray-finish" hidden></button>
+  <div class="restbar" id="restbar">
+    <button class="rb-main" id="rb-toggle" aria-pressed="false" aria-label="Rest stopwatch">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6M12 2v3"/></svg>
+      <span class="rb-text"><span id="rb-clock" class="rb-clock">0:00</span><span id="rb-label" class="rb-label">Rest timer · tap to start</span></span>
+    </button>
+    <button class="rb-reset" id="rb-reset" hidden>Reset</button>
+  </div>
+</div>
 <div id="modal" class="modal" hidden></div>
 <div id="toast" class="toast" hidden></div>
 <script src="parser.js"></script>

@@ -297,38 +297,45 @@
     };
   }
 
-  /* Rest stopwatch: counts up between sets. Starts by itself when you tick a set. */
-  const SW = { run: false, t0: 0, acc: 0 };
-  const swMs = () => SW.acc + (SW.run ? Date.now() - SW.t0 : 0);
+  /* Rest stopwatch: a bar that is always on screen while you train. One tap starts it, it
+     starts by itself when you tick a set, and it keeps time even if the phone locks or the
+     page reloads (the start time is saved, not a counter). */
+  const SW_KEY = 'lastset:rest';
+  const SW = (() => { try { const v = JSON.parse(localStorage.getItem(SW_KEY) || 'null'); if (v && typeof v.t0 === 'number') return { run: !!v.run, t0: v.t0, acc: +v.acc || 0 }; } catch (e) { /* ignore */ } return { run: false, t0: 0, acc: 0 }; })();
+  const swSave = () => { try { localStorage.setItem(SW_KEY, JSON.stringify(SW)); } catch (e) { /* ignore */ } };
+  const swMs = () => Math.max(0, SW.acc + (SW.run ? Date.now() - SW.t0 : 0));
   const fmtSW = (ms) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  // a rest left running for hours (forgot to stop it) is not a rest any more
+  if (SW.run && swMs() > 3 * 3600 * 1000) { SW.run = false; SW.acc = 0; swSave(); }
   let swTick = null;
   function paintRest() {
-    const b = $('#rest-btn');
-    if (b) { b.textContent = SW.run || SW.acc ? `⏱ ${fmtSW(swMs())}` : '⏱ Rest'; b.classList.toggle('running', SW.run); }
-    const big = $('#sw-big'); if (big) big.textContent = fmtSW(swMs());
-    const go = $('#sw-go'); if (go) go.textContent = SW.run ? 'Pause' : swMs() ? 'Resume' : 'Start';
+    const bar = $('#restbar'); if (!bar) return;
+    const ms = swMs();
+    bar.classList.toggle('running', SW.run);
+    bar.classList.toggle('paused', !SW.run && ms > 0);
+    $('#rb-clock').textContent = fmtSW(ms);
+    $('#rb-label').textContent = SW.run ? 'Resting · tap to pause' : ms ? 'Paused · tap to resume' : 'Rest timer · tap to start';
+    $('#rb-reset').hidden = !ms;
+    $('#rb-toggle').setAttribute('aria-pressed', String(SW.run));
   }
-  function swStart(fresh) {
-    if (fresh) SW.acc = 0;
-    SW.t0 = Date.now(); SW.run = true;
-    if (!swTick) swTick = setInterval(paintRest, 250);
-    paintRest();
-  }
-  function swPause() { SW.acc = swMs(); SW.run = false; paintRest(); }
-  function swReset() { SW.acc = 0; SW.t0 = Date.now(); paintRest(); }
+  function swLoop() { clearInterval(swTick); swTick = SW.run ? setInterval(paintRest, 250) : null; paintRest(); }
+  function swStart(fresh) { if (fresh || !SW.run) { SW.acc = fresh ? 0 : swMs(); SW.t0 = Date.now(); } SW.run = true; swSave(); swLoop(); }
+  function swPause() { SW.acc = swMs(); SW.run = false; swSave(); swLoop(); }
+  function swReset() { SW.acc = 0; SW.t0 = Date.now(); SW.run = false; swSave(); swLoop(); }
   const autoRest = () => S.prefs.autoRest !== false;
-  function restTimer() {
-    openModal(`<h2>Rest stopwatch</h2>
-      <div id="sw-big" class="sw-big" aria-live="off">${fmtSW(swMs())}</div>
-      <div class="actions-inline" style="justify-content:center"><button class="btn primary" id="sw-go">${SW.run ? 'Pause' : swMs() ? 'Resume' : 'Start'}</button><button class="btn" id="sw-reset">Reset</button></div>
-      <label class="small" style="display:flex;gap:8px;align-items:center;justify-content:center;margin-top:14px"><input type="checkbox" id="sw-auto" ${autoRest() ? 'checked' : ''}> Start automatically when I tick a set</label>
-      <div class="actions"><button class="btn" data-x>Close</button></div>`, (m) => {
-      m.querySelector('[data-x]').onclick = closeModal;
-      $('#sw-go').onclick = () => { if (SW.run) swPause(); else swStart(false); };
-      $('#sw-reset').onclick = () => { swReset(); };
-      $('#sw-auto').onchange = (e) => { S.prefs.autoRest = e.target.checked; C.savePrefs(); };
-      paintRest();
-    });
+  function initRestBar() {
+    const t = $('#rb-toggle'), r = $('#rb-reset'); if (!t) return;
+    t.onclick = () => { if (SW.run) swPause(); else swStart(false); };
+    r.onclick = (e) => { e.stopPropagation(); swReset(); };
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') swLoop(); });
+    swLoop();
+  }
+  /* the bottom tray (rest bar + finish button) shows on Today, and anywhere while the timer runs */
+  function showTray(on) {
+    const tray = $('#tray'); if (!tray) return;
+    const vis = on || SW.run;
+    tray.hidden = !vis; document.body.classList.toggle('has-tray', vis);
+    if (!on) { const f = $('#tray-finish'); if (f) f.hidden = true; }
   }
 
 /* ---------- soreness check-in (next day) ---------- */
@@ -395,6 +402,19 @@
     }
     if (query) { savePlan(); try { history.replaceState(null, '', '#/today'); } catch (e) { /* ignore */ } }
     let finishing = false;
+    let predSel = null; // { id, alt } when you pick another day type or version on the Up next card
+    const agoDays = (d) => { const n = C.daysBetween(d, C.todayISO()); return n <= 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago'; };
+    const lastShort = (name) => {
+      const lp = C.lastPerformance(C.keyOf(name), plan.date);
+      if (!lp) return 'new';
+      if (lp.ex.minutes != null && !lp.ex.sets.length) return lp.ex.minutes + ' min';
+      const work = lp.ex.sets.filter((s) => !s.warm);
+      const top = (work.length ? work : lp.ex.sets).reduce((a, s) => (!a || (s.w || 0) > (a.w || 0) ? s : a), null);
+      if (!top) return '';
+      const w = wStr(top), r = /\d/.test(C.repStr(top) || '') ? C.repStr(top) : '';
+      return `${w ? w + (r ? ' × ' : '') : ''}${r || ''}${lp.ex.sets.length > 1 ? ` · ${lp.ex.sets.length} sets` : ''}`;
+    };
+    showTray(true);
     const names = C.groupsSorted().map((g) => g.name);
     const finishCount = () => plan.items.reduce((a, i) => a + (i.cardio ? (i.done ? 1 : 0) : i.sets.filter((s) => s.done).length), 0);
 
@@ -420,7 +440,7 @@
           <div class="sup-row"><button class="supbtn ${it.straps ? 'on' : ''}" data-act="tstraps" aria-pressed="${!!it.straps}">Straps</button><button class="supbtn ${it.wraps ? 'on' : ''}" data-act="twraps" aria-pressed="${!!it.wraps}">Wrist wraps</button></div>`;
         if (it.cardio) return `<div class="card item" data-i="${i}">${head}<div class="tset"><span class="n"></span><div class="step"><input data-f="minutes" inputmode="decimal" value="${esc(it.minutes)}" aria-label="Minutes"></div><span class="u">min</span><label class="chk"><input type="checkbox" data-f="cdone" ${it.done ? 'checked' : ''} aria-label="Done"><span>Done</span></label></div></div>`;
         return `<div class="card item" data-i="${i}">${head}
-          <div class="tsets">${it.sets.map((s, j) => {
+          <div class="tsets"><div class="tset thead" aria-hidden="true"><span>Set</span><span>Weight · ${esc(it.unit)}</span><span>Reps</span><span>Done</span></div>${it.sets.map((s, j) => {
             const dlt = s.base != null && s.w !== '' && +s.w !== s.base ? r2(+s.w - s.base) : 0;
             return `<div class="tset ${s.done ? 'is-done' : ''}" data-s="${j}"><span class="n">${j + 1}</span>
               <div class="step"><button data-act="wdec" aria-label="Less weight">−</button><input data-f="w" inputmode="decimal" value="${esc(s.w)}" placeholder="${esc(it.unit)}" aria-label="Weight"><button data-act="winc" aria-label="More weight">+</button></div>
@@ -431,8 +451,34 @@
           <div class="actions-inline" style="margin-top:8px"><button class="btn sm" data-act="addset">+ Set</button><button class="btn sm" data-act="incall">Increase all +${step}</button></div></div>`;
       }).join('');
 
+      const nextCard = (() => {
+        if (plan.items.length || (sess && sess.exercises.length)) return '';
+        const pr = C.predictDay(plan.date);
+        if (!pr) return '';
+        const all = [pr.pick, ...pr.others];
+        const day = (predSel && all.find((x) => x.id === predSel.id)) || pr.pick;
+        const useAlt = !!(predSel && predSel.id === day.id && predSel.alt && day.alt);
+        const ver = useAlt ? day.alt : day.base;
+        const other = useAlt ? day.base : day.alt;
+        const isPick = day.id === pr.pick.id;
+        const why = isPick
+          ? (pr.reason === 'after' ? `You usually train ${esc(day.name)} after ${esc(pr.after)} (your last workout, ${esc(fmtDate(pr.afterDate, false))}).` : `${esc(day.name)} is the day you have gone longest without.`)
+          : `Last done ${esc(agoDays(day.last))}.`;
+        const verTxt = day.alternating && !useAlt
+          ? `You switch between two versions of this day. Today is the other one, like <b>${esc(fmtDay(ver.date))}</b>.`
+          : `Same exercises as <b>${esc(fmtDay(ver.date))}</b>.`;
+        return `<section class="card next" aria-label="Predicted workout">
+          <div class="eyebrow">${isPick ? 'Up next · predicted from your history' : 'Your ' + esc(day.name) + ' day'}</div>
+          <h2 class="next-title">${esc(day.name)} day</h2>
+          <p class="small muted next-why">${why} ${verTxt}</p>
+          <ol class="next-list">${ver.names.slice(0, 12).map((n) => `<li><span class="nm">${esc(n)}</span><span class="lw">${esc(lastShort(n))}</span></li>`).join('')}</ol>
+          <div class="next-actions"><button class="btn primary big" data-act="usepred" data-id="${day.id}" data-alt="${useAlt ? 1 : 0}">Start ${esc(day.name)}</button>${other ? `<button class="btn" data-act="predalt" data-id="${day.id}" data-alt="${useAlt ? 0 : 1}">Other version · ${esc(fmtDate(other.date, false))}</button>` : ''}</div>
+          ${all.length > 1 ? `<div class="next-others"><span class="small muted">Training something else?</span><div class="chips">${all.filter((x) => x.id !== day.id).map((x) => `<button class="pchip" data-act="predpick" data-id="${x.id}">${esc(x.name)}<small>${esc(agoDays(x.last))}</small></button>`).join('')}</div></div>` : ''}
+        </section>`;
+      })();
       app.innerHTML = `
-        <div class="today-head"><div><div class="muted small">${plan.date === today ? 'Today' : 'Workout'}</div><h1>${esc(dateTitle)}</h1></div><div class="actions-inline"><input type="date" id="t-date" value="${esc(plan.date)}" aria-label="Change date"><button class="btn" id="rest-btn" aria-label="Rest timer">⏱ Rest</button></div></div>
+        <div class="today-head"><div><div class="eyebrow">${plan.date === today ? 'Today' : 'Workout day'}</div><h1>${esc(dateTitle)}</h1></div><label class="date-pill" title="Change date"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span>Date</span><input type="date" id="t-date" value="${esc(plan.date)}" aria-label="Change date"></label></div>
+        ${nextCard}
         ${!S.sessions.some((x) => x.exercises.length) ? `<div class="card welcome" style="margin-bottom:12px"><h2>Welcome to LastSet</h2><p class="small" style="margin:0 0 10px">Pick what you are training below and your exercises appear. Enter your weights and reps, tick each set, then save. Next time the app shows what you lifted last time so you can add weight.</p><div class="actions-inline"><a class="btn sm" href="#/manage/data">Import my old notes</a><a class="btn sm" href="#/manage/settings">Settings (kg / lb)</a></div></div>` : ''}
         ${(() => {
           const pend = C.pendingSoreness();
@@ -444,18 +490,17 @@
             ${pend.muscles.map((m) => soreRow(pend.session, m)).join('')}
             <div class="actions-inline" style="margin-top:6px"><button class="btn sm" data-act="soreskip" data-d="${esc(pend.session.date)}">Skip</button></div></div>`;
         })()}
-        <div class="card" style="margin-bottom:12px"><h2>What are you training?</h2>
+        <div class="card" style="margin-bottom:12px"><h2>${nextCard ? 'Or pick muscles yourself' : 'What are you training?'}</h2>
           <div class="mchips">${C.MUSCLES.map((m) => `<button class="mchip ${plan.muscles.includes(m) ? 'on' : ''}" data-act="muscle" data-m="${m}">${m}<small>${ago(m)}</small></button>`).join('')}</div>
-          ${!plan.muscles.length && sug ? `<p class="small muted" style="margin:10px 0 0">Suggested: <button class="btn sm" data-act="muscle" data-m="${sug}">${sug}</button> (${last[sug] ? 'last trained ' + ago(sug) : 'not trained yet'})</p>` : ''}</div>
-        <div class="card" style="margin-bottom:12px"><h2>Support</h2>
-          <div class="sup-row"><span class="small muted">Whole workout:</span><button class="supbtn ${plan.support.straps ? 'on' : ''}" data-act="gstraps" aria-pressed="${!!plan.support.straps}">Straps</button><button class="supbtn ${plan.support.wraps ? 'on' : ''}" data-act="gwraps" aria-pressed="${!!plan.support.wraps}">Wrist wraps</button></div>
-          </div>
+          ${!plan.muscles.length && sug && !nextCard ? `<p class="small muted" style="margin:10px 0 0">Suggested: <button class="btn sm" data-act="muscle" data-m="${sug}">${sug}</button> (${last[sug] ? 'last trained ' + ago(sug) : 'not trained yet'})</p>` : ''}
+          ${plan.items.length ? `<div class="sup-row sup-all"><span class="small muted">Whole workout:</span><button class="supbtn ${plan.support.straps ? 'on' : ''}" data-act="gstraps" aria-pressed="${!!plan.support.straps}">Straps</button><button class="supbtn ${plan.support.wraps ? 'on' : ''}" data-act="gwraps" aria-pressed="${!!plan.support.wraps}">Wrist wraps</button></div>` : ''}</div>
         ${logged}
         ${items || (plan.muscles.length ? '' : '<div class="empty">Pick a muscle above and your exercises from last time appear here, with the weights you used.</div>')}
         ${sugEx.length ? `<div class="card" style="margin-bottom:12px"><h2>Also common for ${esc(plan.muscles.join(' + '))}</h2><div class="chips">${sugEx.map((g) => `<button class="btn sm" data-act="sugadd" data-n="${esc(g.name)}">+ ${esc(g.name)}</button>`).join('')}</div></div>` : ''}
-        <div class="card" style="margin-bottom:90px"><div class="form-row" style="margin:0;align-items:end"><label class="field"><span>Add another exercise</span><input id="t-add" list="tex" placeholder="Type to search…" autocomplete="off"></label><button class="btn" data-act="addx" style="flex:none">Add</button></div></div>
-        <datalist id="tex">${names.slice(0, 600).map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
-        ${finishCount() ? `<div class="finish"><button class="btn primary" data-act="finish">Finish &amp; save · ${finishCount()} set${finishCount() > 1 ? 's' : ''} ticked</button></div>` : ''}`;
+        <div class="card"><div class="form-row" style="margin:0;align-items:end"><label class="field"><span>Add another exercise</span><input id="t-add" list="tex" placeholder="Type to search…" autocomplete="off"></label><button class="btn" data-act="addx" style="flex:none">Add</button></div></div>
+        <datalist id="tex">${names.slice(0, 600).map((n) => `<option value="${esc(n)}">`).join('')}</datalist>`;
+      const fb = $('#tray-finish'), fc = finishCount();
+      if (fb) { fb.hidden = !fc; fb.innerHTML = `Save<small>${fc} set${fc === 1 ? '' : 's'}</small>`; fb.setAttribute('aria-label', `Finish and save ${fc} ticked set${fc === 1 ? '' : 's'}`); fb.onclick = finish; }
       wire();
     };
 
@@ -497,13 +542,24 @@
 
     function wire() {
       $('#t-date').onchange = (e) => { if (e.target.value) { plan.date = e.target.value; plan.items = []; plan.muscles.forEach(addNames); savePlan(); render(); } };
-      $('#rest-btn').onclick = restTimer;
-      paintRest();
       app.onclick = (e) => {
         const b = e.target.closest('[data-act]'); if (!b) return;
         const act = b.dataset.act;
         const itEl = b.closest('[data-i]'), it = itEl ? plan.items[+itEl.dataset.i] : null;
         const sEl = b.closest('[data-s]'), s = it && sEl ? it.sets[+sEl.dataset.s] : null;
+        if (act === 'predpick') { predSel = { id: +b.dataset.id, alt: false }; render(); return; }
+        if (act === 'predalt') { predSel = { id: +b.dataset.id, alt: b.dataset.alt === '1' }; render(); return; }
+        if (act === 'usepred') {
+          const pr = C.predictDay(plan.date); if (!pr) return;
+          const day = [pr.pick, ...pr.others].find((x) => x.id === +b.dataset.id); if (!day) return;
+          const ver = b.dataset.alt === '1' && day.alt ? day.alt : day.base;
+          plan.muscles = day.name.split(' + ').filter((m) => C.MUSCLES.includes(m));
+          plan.dayType = day.name;
+          ver.names.forEach((n) => { if (!plan.items.some((i) => C.keyOf(i.name) === C.keyOf(n))) plan.items.push(buildItem(n, plan.date)); });
+          predSel = null;
+          savePlan(); render(); window.scrollTo({ top: 0, behavior: 'smooth' });
+          return;
+        }
         if (act === 'sore') { handleSore(b).then(render); return; }
         if (act === 'soreskip') { const ss = S.byDate.get(b.dataset.d); if (ss) { ss.soreSkipped = true; ss.edited = true; C.saveSessions().then(render); } return; }
         if (act === 'muscle') {
@@ -795,6 +851,7 @@
     const [path, a] = pathStr.split('/');
     $$('#tabs a, #bottom a').forEach((x) => x.classList.toggle('on', x.dataset.r === ({ '': 'today', exercise: 'exercises', day: 'log', add: 'today' }[path] || path)));
     let v;
+    showTray(false);
     try {
       if (!path || path === 'today') v = todayPage(query);
       else if (path === 'home') v = home();
@@ -812,6 +869,9 @@
     app.onclick = app.oninput = app.onchange = null;
     app.classList.toggle('today-main', !path || path === 'today' || path === 'add');
     if (v.custom) v.custom(); else { app.innerHTML = v.html; if (v.mount) v.mount(); }
+    // gentle page-in animation on navigation only (not on every tap inside a page)
+    app.classList.remove('enter'); void app.offsetWidth; app.classList.add('enter');
+    clearTimeout(route.t); route.t = setTimeout(() => app.classList.remove('enter'), 450);
     window.scrollTo(0, 0);
   }
 
@@ -898,6 +958,7 @@
       try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { /* ignore */ }
       window.addEventListener('hashchange', route);
       if (cloudOn) { window.Cloud.onStatus(paintPill); paintPill(); }
+      initRestBar();
       route();
       if (cloudOn) window.Cloud.start();
       if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
