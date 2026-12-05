@@ -314,7 +314,7 @@
     bar.classList.toggle('running', SW.run);
     bar.classList.toggle('paused', !SW.run && ms > 0);
     $('#rb-clock').textContent = fmtSW(ms);
-    $('#rb-label').textContent = SW.run ? 'Resting · tap to pause' : ms ? 'Paused · tap to resume' : 'Rest timer · tap to start';
+    $('#rb-label').textContent = SW.run ? 'Resting · tap to pause' : ms ? 'Paused · tap to go' : 'Tap to start rest';
     $('#rb-reset').hidden = !ms;
     $('#rb-toggle').setAttribute('aria-pressed', String(SW.run));
   }
@@ -435,11 +435,19 @@
       const items = plan.items.map((it, i) => {
         const key = C.keyOf(it.name);
         const step = stepOf(it.unit);
-        const head = `<div class="head"><a class="name" href="#/exercise/${esc(key)}">${esc(it.name)}</a><span class="actions-inline">${it.cardio ? '' : `<select data-f="unit" aria-label="Weight unit">${['kg', 'db', 'kb', 'bb', 'stack', 'plate', 'lb'].map((u) => `<option ${it.unit === u ? 'selected' : ''}>${u}</option>`).join('')}</select>`}<button class="btn sm" data-act="rmitem" aria-label="Remove ${esc(it.name)}">✕</button></span></div>
-          <div class="muted small">${it.lastDate ? `Last time (${esc(fmtDate(it.lastDate, false))}): ${it.lastHtml}` : 'Not done before — enter your first weight.'}</div>${it.hint ? `<div class="hint">${esc(it.hint)}</div>` : ''}
+        const allDone = !it.cardio && it.sets.length > 0 && it.sets.every((s) => s.done);
+        const doneCount = it.cardio ? 0 : it.sets.filter((s) => s.done).length;
+        const head = `<div class="head"><a class="name" href="#/exercise/${esc(key)}">${esc(it.name)}</a><span class="actions-inline">${allDone ? '<span class="done-badge">✓ Done</span>' : ''}${it.cardio || allDone ? '' : `<select data-f="unit" aria-label="Weight unit">${['kg', 'db', 'kb', 'bb', 'stack', 'plate', 'lb'].map((u) => `<option ${it.unit === u ? 'selected' : ''}>${u}</option>`).join('')}</select>`}<button class="btn sm" data-act="rmitem" aria-label="Remove ${esc(it.name)}">✕</button></span></div>`;
+        const info = `<div class="muted small">${it.lastDate ? `Last time (${esc(fmtDate(it.lastDate, false))}): ${it.lastHtml}` : 'Not done before — enter your first weight.'}</div>${it.hint ? `<div class="hint">${esc(it.hint)}</div>` : ''}
           <div class="sup-row"><button class="supbtn ${it.straps ? 'on' : ''}" data-act="tstraps" aria-pressed="${!!it.straps}">Straps</button><button class="supbtn ${it.wraps ? 'on' : ''}" data-act="twraps" aria-pressed="${!!it.wraps}">Wrist wraps</button></div>`;
-        if (it.cardio) return `<div class="card item" data-i="${i}">${head}<div class="tset"><span class="n"></span><div class="step"><input data-f="minutes" inputmode="decimal" value="${esc(it.minutes)}" aria-label="Minutes"></div><span class="u">min</span><label class="chk"><input type="checkbox" data-f="cdone" ${it.done ? 'checked' : ''} aria-label="Done"><span>Done</span></label></div></div>`;
-        return `<div class="card item" data-i="${i}">${head}
+        if (it.cardio) return `<div class="card item ${it.done ? 'is-complete' : ''}" data-i="${i}">${head}${info}<div class="tset cardio"><span class="n"></span><div class="step"><input data-f="minutes" inputmode="decimal" value="${esc(it.minutes)}" aria-label="Minutes"></div><span class="u">min</span><label class="chk"><input type="checkbox" data-f="cdone" ${it.done ? 'checked' : ''} aria-label="Done"><span>✓</span></label></div></div>`;
+        // every set ticked: fold the exercise down to a one-line summary so the next one is easy to reach
+        if (allDone && !it.open) {
+          return `<div class="card item is-complete" data-i="${i}">${head}
+            <div class="done-sum">${it.sets.map((s, j) => `<span><b>${j + 1}</b> ${esc(s.w === '' ? '' : s.w + ' ' + it.unit)}${s.w !== '' && s.r !== '' ? ' × ' : ''}${esc(s.r === '' ? '' : s.r + ' reps')}</span>`).join('')}</div>
+            <div class="actions-inline" style="margin-top:10px"><button class="btn sm" data-act="openitem">Edit sets</button><button class="btn sm" data-act="undoall">Untick all</button></div></div>`;
+        }
+        return `<div class="card item ${allDone ? 'is-complete' : ''}" data-i="${i}">${head}${info}
           <div class="tsets"><div class="tset thead" aria-hidden="true"><span>Set</span><span>Weight · ${esc(it.unit)}</span><span>Reps</span><span>Done</span></div>${it.sets.map((s, j) => {
             const dlt = s.base != null && s.w !== '' && +s.w !== s.base ? r2(+s.w - s.base) : 0;
             return `<div class="tset ${s.done ? 'is-done' : ''}" data-s="${j}"><span class="n">${j + 1}</span>
@@ -448,7 +456,9 @@
               <label class="chk"><input type="checkbox" data-f="done" ${s.done ? 'checked' : ''} aria-label="Set done"><span>✓</span></label>
               ${dlt ? `<span class="delta ${dlt > 0 ? 'up' : 'down'}">${dlt > 0 ? '+' : ''}${dlt}</span>` : ''}</div>`;
           }).join('')}</div>
-          <div class="actions-inline" style="margin-top:8px"><button class="btn sm" data-act="addset">+ Set</button><button class="btn sm" data-act="incall">Increase all +${step}</button></div></div>`;
+          <div class="item-actions">${allDone
+            ? '<button class="btn sm tickall on" data-act="closeitem">✓ Done · fold up</button>'
+            : `<button class="btn sm tickall" data-act="alldone">✓ Tick all sets${doneCount ? ` (${doneCount}/${it.sets.length})` : ''}</button>`}<button class="btn sm" data-act="addset">+ Set</button><button class="btn sm" data-act="incall">+${step} all</button></div></div>`;
       }).join('');
 
       const nextCard = (() => {
@@ -576,6 +586,17 @@
           plan.items.push(buildItem(v, plan.date)); $('#t-add').value = '';
         }
         else if (act === 'rmitem') plan.items.splice(+itEl.dataset.i, 1);
+        else if (act === 'alldone') {
+          const filled = it.sets.filter((x) => x.w !== '' || x.r !== '');
+          if (!filled.length) { toast('Enter a weight or reps first'); return; }
+          it.sets = filled; // empty extra rows are dropped so the exercise counts as finished
+          it.sets.forEach((x) => { x.done = true; });
+          it.open = false;
+          if (autoRest()) swStart(true);
+        }
+        else if (act === 'undoall') { it.sets.forEach((x) => { x.done = false; }); it.open = false; }
+        else if (act === 'openitem') it.open = true;
+        else if (act === 'closeitem') it.open = false;
         else if (act === 'tstraps') it.straps = !it.straps;
         else if (act === 'twraps') it.wraps = !it.wraps;
         else if (act === 'gstraps' || act === 'gwraps') {
