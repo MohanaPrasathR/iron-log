@@ -113,4 +113,4 @@ Workouts belong to the person who logged them. Personal workout data is never co
 
 ## License
 
-No open-source license has been chosen yet, so the default applies: all rights reserved. Please ask before reusing the code.
+[MIT](LICENSE) © 2026 Mohana Prasath R. You're free to use, copy, change and share the code, including commercially, as long as the copyright notice stays with it.
