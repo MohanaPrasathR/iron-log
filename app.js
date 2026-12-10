@@ -238,6 +238,14 @@
         const exs = parse();
         if (!exs.length) { closeModal(); return; }
         exs.forEach((e) => { delete e.check; });
+        // the text has no straps / wraps words for what the app logged, so carry them over set by set
+        const nu = exs[0];
+        if (ex && exs.length === 1 && !C.supportFromText([nu.raw, nu.name, nu.note].join(' ')).length) {
+          if (ex.sets.some((x) => Array.isArray(x.sup))) {
+            nu.sets.forEach((x, j) => { const o = ex.sets[j]; if (o && Array.isArray(o.sup)) x.sup = o.sup.slice(); });
+            nu.support = ['straps', 'wraps'].filter((k) => nu.sets.some((x) => x.sup && x.sup.includes(k)));
+          } else if (Array.isArray(ex.support)) nu.support = ex.support.slice();
+        }
         if (idx == null) s.exercises.push(...exs); else s.exercises.splice(idx, 1, ...exs);
         s.edited = true;
         await C.saveSessions(); closeModal(); toast('Saved'); route();
@@ -366,16 +374,23 @@
     if (!plan) { try { plan = JSON.parse(localStorage.getItem('iron-log:plan') || 'null'); } catch (e) { plan = null; } }
     const started = plan && plan.items && plan.items.some((i) => i.done || i.sets.some((s) => s.done));
     if (!plan || !plan.items || (plan.date < t && !started)) plan = { date: t, muscles: [], items: [] };
-    if (!plan.support) plan.support = Object.assign({ straps: false, wraps: false }, S.prefs.support);
     if (!plan.dismissed) plan.dismissed = [];
+    // straps / wrist wraps used to be one switch per exercise (plus one for the whole workout); they now live on each set
+    plan.items.forEach((it) => {
+      if (it.straps === undefined && it.wraps === undefined) return;
+      if (!it.cardio) it.sets.forEach((s) => { if (s.straps === undefined) s.straps = !!it.straps; if (s.wraps === undefined) s.wraps = !!it.wraps; });
+      delete it.straps; delete it.wraps;
+    });
+    delete plan.support;
     return plan;
   }
 
+  const blankSet = () => ({ w: '', r: '', f: false, done: false, base: null, straps: false, wraps: false });
+  const setSupList = (s) => [...(s.straps ? ['straps'] : []), ...(s.wraps ? ['wraps'] : [])];
+
   function buildItem(name, date, muscle, always) {
     const key = C.keyOf(name), g = S.G.get(key), lp = g ? C.lastPerformance(key, date) : null;
-    const sup = lp ? C.supportOf(lp.ex, lp.session) : [];
-    const it = { name: g ? g.name : name, muscle: muscle || C.muscleOf(name), unit: 'kg', sets: [], lastDate: lp ? lp.date : null, lastHtml: lp ? fmtSets(lp.ex.sets, lp.ex) : '', hint: '',
-      straps: sup.includes('straps') || !!(plan && plan.support && plan.support.straps), wraps: sup.includes('wraps') || !!(plan && plan.support && plan.support.wraps), always: !!always };
+    const it = { name: g ? g.name : name, muscle: muscle || C.muscleOf(name), unit: 'kg', sets: [], lastDate: lp ? lp.date : null, lastHtml: lp ? fmtSets(lp.ex.sets, lp.ex) : '', hint: '', always: !!always };
     if (!lp) it.unit = C.defaultUnitFor(name);
     if ((g && g.hasMinutes && !g.hasWeight && !g.hasReps) || (!g && C.muscleOf(name) === 'Cardio')) {
       it.cardio = true; it.minutes = lp && lp.ex.minutes != null ? lp.ex.minutes : ''; it.done = false;
@@ -384,10 +399,14 @@
     if (lp) {
       const work = lp.ex.sets.filter((s) => !s.warm), src = work.length ? work : lp.ex.sets;
       const u = (src.find((s) => s.u) || {}).u; if (u && STEP[u]) it.unit = u;
-      it.sets = src.filter((s) => s.r != null || s.w != null).map((s) => ({ w: s.w == null ? '' : s.w, r: s.r == null ? '' : s.r, f: !!s.f, done: false, base: s.w == null ? null : s.w }));
+      // each set starts with the straps / wraps you used on that set last time
+      it.sets = src.filter((s) => s.r != null || s.w != null).map((s) => {
+        const sup = C.setSupport(s, lp.ex, lp.session);
+        return { w: s.w == null ? '' : s.w, r: s.r == null ? '' : s.r, f: !!s.f, done: false, base: s.w == null ? null : s.w, straps: sup.includes('straps'), wraps: sup.includes('wraps') };
+      });
       if (it.sets.length && src.every((s) => s.w > 0 && s.r >= 12)) it.hint = 'You got 12+ reps on every set last time. Try a little more weight today.';
     }
-    if (!it.sets.length) it.sets = [0, 1, 2].map(() => ({ w: '', r: '', f: false, done: false, base: null }));
+    if (!it.sets.length) it.sets = [0, 1, 2].map(blankSet);
     return it;
   }
 
@@ -438,13 +457,12 @@
         const allDone = !it.cardio && it.sets.length > 0 && it.sets.every((s) => s.done);
         const doneCount = it.cardio ? 0 : it.sets.filter((s) => s.done).length;
         const head = `<div class="head"><a class="name" href="#/exercise/${esc(key)}">${esc(it.name)}</a><span class="actions-inline">${allDone ? '<span class="done-badge">✓ Done</span>' : ''}${it.cardio || allDone ? '' : `<select data-f="unit" aria-label="Weight unit">${['kg', 'db', 'kb', 'bb', 'stack', 'plate', 'lb'].map((u) => `<option ${it.unit === u ? 'selected' : ''}>${u}</option>`).join('')}</select>`}<button class="btn sm" data-act="rmitem" aria-label="Remove ${esc(it.name)}">✕</button></span></div>`;
-        const info = `<div class="muted small">${it.lastDate ? `Last time (${esc(fmtDate(it.lastDate, false))}): ${it.lastHtml}` : 'Not done before — enter your first weight.'}</div>${it.hint ? `<div class="hint">${esc(it.hint)}</div>` : ''}
-          <div class="sup-row"><button class="supbtn ${it.straps ? 'on' : ''}" data-act="tstraps" aria-pressed="${!!it.straps}">Straps</button><button class="supbtn ${it.wraps ? 'on' : ''}" data-act="twraps" aria-pressed="${!!it.wraps}">Wrist wraps</button></div>`;
+        const info = `<div class="muted small">${it.lastDate ? `Last time (${esc(fmtDate(it.lastDate, false))}): ${it.lastHtml}` : 'Not done before — enter your first weight.'}</div>${it.hint ? `<div class="hint">${esc(it.hint)}</div>` : ''}`;
         if (it.cardio) return `<div class="card item ${it.done ? 'is-complete' : ''}" data-i="${i}">${head}${info}<div class="tset cardio"><span class="n"></span><div class="step"><input data-f="minutes" inputmode="decimal" value="${esc(it.minutes)}" aria-label="Minutes"></div><span class="u">min</span><label class="chk"><input type="checkbox" data-f="cdone" ${it.done ? 'checked' : ''} aria-label="Done"><span>✓</span></label></div></div>`;
         // every set ticked: fold the exercise down to a one-line summary so the next one is easy to reach
         if (allDone && !it.open) {
           return `<div class="card item is-complete" data-i="${i}">${head}
-            <div class="done-sum">${it.sets.map((s, j) => `<span><b>${j + 1}</b> ${esc(s.w === '' ? '' : s.w + ' ' + it.unit)}${s.w !== '' && s.r !== '' ? ' × ' : ''}${esc(s.r === '' ? '' : s.r + ' reps')}</span>`).join('')}</div>
+            <div class="done-sum">${it.sets.map((s, j) => `<span><b>${j + 1}</b> ${esc(s.w === '' ? '' : s.w + ' ' + it.unit)}${s.w !== '' && s.r !== '' ? ' × ' : ''}${esc(s.r === '' ? '' : s.r + ' reps')}${setSupList(s).length ? ` <i class="sup-tag">${setSupList(s).map((k) => C.SUPPORT_LABEL[k]).join(' + ')}</i>` : ''}</span>`).join('')}</div>
             <div class="actions-inline" style="margin-top:10px"><button class="btn sm" data-act="openitem">Edit sets</button><button class="btn sm" data-act="undoall">Untick all</button></div></div>`;
         }
         return `<div class="card item ${allDone ? 'is-complete' : ''}" data-i="${i}">${head}${info}
@@ -454,7 +472,7 @@
               <div class="step"><button data-act="wdec" aria-label="Less weight">−</button><input data-f="w" inputmode="decimal" value="${esc(s.w)}" placeholder="${esc(it.unit)}" aria-label="Weight"><button data-act="winc" aria-label="More weight">+</button></div>
               <div class="step"><button data-act="rdec" aria-label="Fewer reps">−</button><input data-f="r" inputmode="numeric" value="${esc(s.r)}" placeholder="reps" aria-label="Reps"><button data-act="rinc" aria-label="More reps">+</button></div>
               <label class="chk"><input type="checkbox" data-f="done" ${s.done ? 'checked' : ''} aria-label="Set done"><span>✓</span></label>
-              ${dlt ? `<span class="delta ${dlt > 0 ? 'up' : 'down'}">${dlt > 0 ? '+' : ''}${dlt}</span>` : ''}</div>`;
+              <div class="set-foot"><button class="supbtn mini ${s.straps ? 'on' : ''}" data-act="sstraps" aria-pressed="${!!s.straps}" aria-label="Straps on set ${j + 1}">Straps</button><button class="supbtn mini ${s.wraps ? 'on' : ''}" data-act="swraps" aria-pressed="${!!s.wraps}" aria-label="Wrist wraps on set ${j + 1}">Wrist wraps</button>${dlt ? `<span class="delta ${dlt > 0 ? 'up' : 'down'}">${dlt > 0 ? '+' : ''}${dlt}</span>` : ''}</div></div>`;
           }).join('')}</div>
           <div class="item-actions">${allDone
             ? '<button class="btn sm tickall on" data-act="closeitem">✓ Done · fold up</button>'
@@ -502,8 +520,7 @@
         })()}
         <div class="card" style="margin-bottom:12px"><h2>${nextCard ? 'Or pick muscles yourself' : 'What are you training?'}</h2>
           <div class="mchips">${C.MUSCLES.map((m) => `<button class="mchip ${plan.muscles.includes(m) ? 'on' : ''}" data-act="muscle" data-m="${m}">${m}<small>${ago(m)}</small></button>`).join('')}</div>
-          ${!plan.muscles.length && sug && !nextCard ? `<p class="small muted" style="margin:10px 0 0">Suggested: <button class="btn sm" data-act="muscle" data-m="${sug}">${sug}</button> (${last[sug] ? 'last trained ' + ago(sug) : 'not trained yet'})</p>` : ''}
-          ${plan.items.length ? `<div class="sup-row sup-all"><span class="small muted">Whole workout:</span><button class="supbtn ${plan.support.straps ? 'on' : ''}" data-act="gstraps" aria-pressed="${!!plan.support.straps}">Straps</button><button class="supbtn ${plan.support.wraps ? 'on' : ''}" data-act="gwraps" aria-pressed="${!!plan.support.wraps}">Wrist wraps</button></div>` : ''}</div>
+          ${!plan.muscles.length && sug && !nextCard ? `<p class="small muted" style="margin:10px 0 0">Suggested: <button class="btn sm" data-act="muscle" data-m="${sug}">${sug}</button> (${last[sug] ? 'last trained ' + ago(sug) : 'not trained yet'})</p>` : ''}</div>
         ${logged}
         ${items || (plan.muscles.length ? '' : '<div class="empty">Pick a muscle above and your exercises from last time appear here, with the weights you used.</div>')}
         ${sugEx.length ? `<div class="card" style="margin-bottom:12px"><h2>Also common for ${esc(plan.muscles.join(' + '))}</h2><div class="chips">${sugEx.map((g) => `<button class="btn sm" data-act="sugadd" data-n="${esc(g.name)}">+ ${esc(g.name)}</button>`).join('')}</div></div>` : ''}
@@ -513,8 +530,6 @@
       if (fb) { fb.hidden = !fc; fb.innerHTML = `Save<small>${fc} set${fc === 1 ? '' : 's'}</small>`; fb.setAttribute('aria-label', `Finish and save ${fc} ticked set${fc === 1 ? '' : 's'}`); fb.onclick = finish; }
       wire();
     };
-
-    const supList = (it) => [...(it.straps ? ['straps'] : []), ...(it.wraps ? ['wraps'] : [])];
 
     function addNames(muscle) {
       const have = new Set(plan.items.map((i) => C.keyOf(i.name)));
@@ -529,12 +544,14 @@
     async function doFinish() {
       const exs = [];
       plan.items.forEach((it) => {
-        if (it.cardio) { if (it.done && it.minutes !== '') exs.push({ name: it.name, sets: [], minutes: +it.minutes, raw: `${it.name} ${it.minutes} mins`, note: '', support: supList(it) }); return; }
+        if (it.cardio) { if (it.done && it.minutes !== '') exs.push({ name: it.name, sets: [], minutes: +it.minutes, raw: `${it.name} ${it.minutes} mins`, note: '', support: [] }); return; }
         const sets = it.sets.filter((s) => s.done && (s.w !== '' || s.r !== '')).map((s) => {
-          const w = s.w === '' ? null : parseFloat(s.w);
-          return { w: isNaN(w) ? null : w, u: w == null || isNaN(w) ? null : it.unit, r: s.r === '' ? null : parseFloat(s.r), ...(s.f ? { f: true } : {}) };
+          const w = s.w === '' ? null : parseFloat(s.w), sup = setSupList(s);
+          return { w: isNaN(w) ? null : w, u: w == null || isNaN(w) ? null : it.unit, r: s.r === '' ? null : parseFloat(s.r), ...(s.f ? { f: true } : {}), ...(sup.length ? { sup } : {}) };
         });
-        if (sets.length) exs.push({ name: it.name, sets, raw: `${it.name} ${C.setsToText(sets)}`, note: '', support: supList(it) });
+        // the exercise keeps the combined list too, so older screens and exports still see it
+        const support = ['straps', 'wraps'].filter((k) => sets.some((x) => x.sup && x.sup.includes(k)));
+        if (sets.length) exs.push({ name: it.name, sets, raw: `${it.name} ${C.setsToText(sets)}`, note: '', support });
       });
       if (!exs.length) return;
       let s = S.byDate.get(plan.date);
@@ -597,15 +614,9 @@
         else if (act === 'undoall') { it.sets.forEach((x) => { x.done = false; }); it.open = false; }
         else if (act === 'openitem') it.open = true;
         else if (act === 'closeitem') it.open = false;
-        else if (act === 'tstraps') it.straps = !it.straps;
-        else if (act === 'twraps') it.wraps = !it.wraps;
-        else if (act === 'gstraps' || act === 'gwraps') {
-          const k = act === 'gstraps' ? 'straps' : 'wraps';
-          plan.support[k] = !plan.support[k];
-          plan.items.forEach((i) => { i[k] = plan.support[k]; });
-          S.prefs.support = Object.assign({}, plan.support); C.savePrefs();
-        }
-        else if (act === 'addset') { const l = it.sets[it.sets.length - 1]; it.sets.push(l ? { w: l.w, r: l.r, f: l.f, done: false, base: l.base } : { w: '', r: '', f: false, done: false, base: null }); }
+        else if (act === 'sstraps') s.straps = !s.straps;
+        else if (act === 'swraps') s.wraps = !s.wraps;
+        else if (act === 'addset') { const l = it.sets[it.sets.length - 1]; it.sets.push(l ? { w: l.w, r: l.r, f: l.f, done: false, base: l.base, straps: !!l.straps, wraps: !!l.wraps } : blankSet()); }
         else if (act === 'incall') it.sets.forEach((x) => { x.w = r2((x.w === '' ? 0 : +x.w) + stepOf(it.unit)); });
         else if (act === 'winc') s.w = r2((s.w === '' ? 0 : +s.w) + stepOf(it.unit));
         else if (act === 'wdec') { const n = r2((s.w === '' ? 0 : +s.w) - stepOf(it.unit)); s.w = n > 0 ? n : ''; }

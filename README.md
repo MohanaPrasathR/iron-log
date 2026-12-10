@@ -11,7 +11,7 @@ Live app: **https://lastset.pages.dev** (works on any phone; add it to your home
 - Every exercise comes pre-filled with the weights and reps from last time. Use − / + to add weight, or "+2.5 all" for every set at once.
 - Tick each set, or **Tick all sets** for the whole exercise. A finished exercise folds into a one-line summary.
 - **Rest stopwatch** at the bottom of the screen: one tap starts it, it also starts when you tick a set, and it keeps time through a locked screen or a reload.
-- Straps and wrist wraps per exercise or for the whole workout.
+- Straps and wrist wraps on each set, carried over from the same set last time.
 - Next-day **soreness check-in** (feeling it the next day means the session did its job).
 
 **Progress**

@@ -19,13 +19,16 @@
   const repStr = (s) => `${s.r == null ? '?' : num(s.r)}${s.r2 != null ? '/' + num(s.r2) : ''}${s.f ? 'f' : ''}`;
   function fmtSets(sets, ex) {
     if (!sets.length) return ex && ex.minutes != null ? `${num(ex.minutes)} min` : '';
+    // when straps / wraps differ between sets, each run of sets gets its own small tag
+    const mixed = !!ex && ex.sets === sets && supMixed(ex);
     const groups = [];
     sets.forEach((s) => {
-      const k = wStr(s) + (s.warm ? '|w' : '');
+      const sk = mixed ? supKey(s.sup) : '';
+      const k = wStr(s) + (s.warm ? '|w' : '') + '|' + sk;
       const g = groups[groups.length - 1];
-      if (g && g.k === k) g.sets.push(s); else groups.push({ k, w: wStr(s), warm: !!s.warm, sets: [s] });
+      if (g && g.k === k) g.sets.push(s); else groups.push({ k, w: wStr(s), warm: !!s.warm, sup: mixed && Array.isArray(s.sup) ? s.sup : [], sets: [s] });
     });
-    return groups.map((g) => `<span class="${g.warm ? 'warm' : ''}">${g.w ? esc(g.w) + ' × ' : ''}${g.sets.map((s) => esc(repStr(s))).join(', ')}${g.warm ? ' (warm-up)' : ''}</span>`).join('  ·  ');
+    return groups.map((g) => `<span class="${g.warm ? 'warm' : ''}">${g.w ? esc(g.w) + ' × ' : ''}${g.sets.map((s) => esc(repStr(s))).join(', ')}${g.warm ? ' (warm-up)' : ''}${g.sup.length ? ` <span class="sup-tag">${g.sup.map((k) => SUPPORT_LABEL[k] || k).join(' + ')}</span>` : ''}</span>`).join('  ·  ');
   }
   function setsToText(sets) {
     const out = []; let lastW = null;
@@ -490,7 +493,22 @@
     return [];
   }
   const SUPPORT_LABEL = { straps: 'Straps', wraps: 'Wrist wraps' };
-  const supportChips = (ex, session) => supportOf(ex, session).map((k) => `<span class="chip sup">${SUPPORT_LABEL[k]}</span>`).join('');
+  /* per set: a set saved by the app carries sup: ['straps', 'wraps'] (only when used).
+     If any set of an exercise has it, sets without it used nothing. Older entries
+     have one choice for the whole exercise, which then counts for every set. */
+  const SUP_ORDER = ['straps', 'wraps'];
+  const supKey = (a) => SUP_ORDER.filter((k) => Array.isArray(a) && a.includes(k)).join('+');
+  const hasSetSup = (ex) => !!ex && Array.isArray(ex.sets) && ex.sets.some((s) => Array.isArray(s.sup));
+  function setSupport(s, ex, session) {
+    if (Array.isArray(s.sup)) return s.sup;
+    return hasSetSup(ex) ? [] : supportOf(ex, session);
+  }
+  function supMixed(ex) {
+    if (!hasSetSup(ex)) return false;
+    return new Set(ex.sets.map((s) => supKey(s.sup))).size > 1;
+  }
+  /* chips beside the exercise name only when every set used the same thing; otherwise fmtSets tags each run of sets */
+  const supportChips = (ex, session) => (supMixed(ex) ? [] : supportOf(ex, session)).map((k) => `<span class="chip sup">${SUPPORT_LABEL[k]}</span>`).join('');
 
 /* ---------- muscle groups (guessed from the exercise name) ---------- */
   const MUSCLE_RULES = [
@@ -734,7 +752,7 @@
   window.Core = {
     predictDay, splitModel, _jacc: jacc,
     SORE_LEVELS, sessionMuscles, pendingSoreness, setSoreness,
-    supportOf, supportFromText, supportChips, SUPPORT_LABEL, savePrefs,
+    supportOf, supportFromText, supportChips, SUPPORT_LABEL, setSupport, supMixed, savePrefs,
     MUSCLES, SMALL_MUSCLES, muscleOf, muscleLast, exercisesFor, suggestFor, LIBRARY, defaultUnitFor,
     P, esc, num, fmtDate, fmtDay, parseISO, todayISO, daysBetween, addDays, weekStart, MONTHS,
     wStr, repStr, fmtSets, setsToText,
