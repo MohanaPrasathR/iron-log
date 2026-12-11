@@ -15,17 +15,12 @@
   <div class="intro-grain"></div>
   <div class="intro-wipe"></div>
   <div class="intro-core">
-    <svg class="intro-mark" viewBox="0 0 64 64">
-      <defs><linearGradient id="ig" gradientUnits="userSpaceOnUse" x1="0" y1="8" x2="0" y2="56"><stop offset="0" stop-color="#f0d675"/><stop offset="1" stop-color="#c09524"/></linearGradient></defs>
-      <rect class="d0" x="2" y="2" width="60" height="60" rx="13" pathLength="1"/>
-      <path class="d1" d="M19 32h26" pathLength="1"/>
-      <path class="d2" d="M19 17v30" pathLength="1"/>
-      <path class="d2" d="M45 17v30" pathLength="1"/>
-      <path class="d3" d="M12 24v16" pathLength="1"/>
-      <path class="d3" d="M52 24v16" pathLength="1"/>
+    <svg class="intro-mark" viewBox="0 0 527 527">
+      <path class="d1" d="M 50 40 H 110 V 425 L 50 460 Z" pathLength="1"/>
+      <polygon class="d2" points="125,405 250,405 220,460 125,460" pathLength="1"/>
+      <polygon class="d3" points="477,40 327,40 287,80 287,235 327,275 422,275 422,405 287,405 287,460 437,460 477,420 477,260 437,220 342,220 342,95 477,95" pathLength="1"/>
     </svg>
-    <div class="intro-name"><span>L</span><span>A</span><span>S</span><span>T</span><span>S</span><span>E</span><span>T</span></div>
-    <div class="intro-tag">Log it · Lift it · Beat it</div>
+    <div class="intro-name">LASTSET</div>
     <div class="intro-bar"><i></i></div>
   </div>
 </div>
@@ -41,7 +36,7 @@
   var done = false;
   function end() { if (done) return; done = true; el.classList.add('out'); setTimeout(function () { el.remove(); }, 450); }
   el.addEventListener('click', end);
-  setTimeout(function () { if (!done) { done = true; el.remove(); } }, calm ? 1100 : 2900);
+  setTimeout(function () { if (!done) { done = true; el.remove(); } }, calm ? 1000 : 2050);
 })();
 </script>
 <header class="top">
