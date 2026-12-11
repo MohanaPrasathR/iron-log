@@ -5,3 +5,10 @@ my-private/
 *.zip
 *backup*.json
 .DS_Store
+
+# Android signing key and builds: never commit these
+*.keystore
+*.jks
+signing-key-info.txt
+*.aab
+*.apk

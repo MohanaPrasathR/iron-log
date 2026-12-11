@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "io.github.mohanaprasathr.lastset",
+        "sha256_cert_fingerprints": ["BE:23:97:5C:91:4F:1A:2E:A0:16:1E:85:E3:EC:A1:7D:41:A0:36:39:08:45:C9:CF:05:2F:6A:A8:20:19:B0:BE"]
+      }
+    }]
