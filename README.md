@@ -35,6 +35,18 @@ All in [`core.js`](core.js), no server and nothing hard-coded to one split:
 
 Back-tested on 6 months of real training: it picked the right day type 84% of the time.
 
+### Today's target (progressive overload)
+
+Each exercise also gets a target weight × reps for today ([`liftTarget`](core.js)):
+
+1. Your recent sessions are reduced to one estimated 1RM each (Epley: weight × (1 + reps/30), best working set).
+2. **Your rep range and usual weight jump** are read from your own history, not preset.
+3. **Double progression** picks the target: one more rep at the same weight; get every set to the top of your range; or, once you reach it, add your usual jump with reps set so the estimated 1RM stays realistic.
+4. **Breaks** are judged against how often you normally do that exercise (2.5× your usual gap means ease back in; a long break means about 10% lighter).
+5. A **recency-weighted linear trend** (half-life 42 days) gives the "up x kg a month" figure and the dashed line on the chart, and flags a **plateau** when there's been no new best in 5 sessions.
+
+Back-tested on 503 exercise sessions since June: you met or beat the target 57% of the time (hard but reachable), and half the targets were within 5% of what you actually lifted. For today's strength, a blend of your last session and the median of your last three beat 12 other estimators, including Holt smoothing and the trend line itself (9.3% error vs 9.7% for "same as last time").
+
 ## Tech
 
 - Plain JavaScript, HTML and CSS. No framework and no build step.

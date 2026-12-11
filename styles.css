@@ -209,6 +209,20 @@ body.has-tray .toast { bottom: calc(var(--nav-h) + 100px + env(safe-area-inset-b
 .item .head select { padding: 5px 8px; border-radius: 10px; min-height: 32px; font-size: 13px; }
 .item .head .btn.sm { min-width: 32px; padding: 5px 8px; color: var(--muted); }
 .hint { margin-top: 8px; background: var(--gold-soft); border: 1px solid var(--gold-line); border-radius: 12px; padding: 7px 10px; font-size: 13px; }
+/* today's target (progression model) */
+.target { margin-top: 10px; background: var(--gold-soft); border: 1px solid var(--gold-line); border-radius: 14px; padding: 10px 12px; }
+.target .t-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.target .t-lbl { font-size: 10.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+.target .t-val { font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.target .t-val small { font-size: 12px; font-weight: 700; color: var(--muted); }
+.target .btn { margin-left: auto; min-height: 34px; }
+.target .btn.on { background: var(--gold-grad); color: var(--accent-ink); border-color: transparent; }
+.target .t-why { margin-top: 4px; font-size: 12.5px; color: var(--muted); line-height: 1.4; }
+.target .t-plateau { margin-top: 6px; font-size: 12.5px; line-height: 1.4; color: var(--text); }
+.target.is-plateau { border-color: var(--line2); }
+.target-card .target { margin-top: 0; }
+.chart .trend-fit { stroke: var(--text); stroke-width: 1.5; opacity: .3; }
+.chart .trend-proj { stroke: var(--chart1); stroke-width: 2.2; stroke-dasharray: 7 6; opacity: .95; }
 .tsets { margin-top: 10px; display: grid; gap: 8px; }
 /* the weight and reps numbers get the room; − and + stay thumb-sized but narrow */
 .tset { display: grid; grid-template-columns: 22px minmax(0, 1.1fr) minmax(0, 1fr) 44px; gap: 6px; align-items: center; }

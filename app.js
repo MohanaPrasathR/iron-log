@@ -135,6 +135,9 @@
     const change = startVal ? (nowVal - startVal) / startVal : null;
     const aliases = Object.keys(S.aliases).filter((a) => C.canon(a) === key && a !== key);
     const variants = [...g.variants.entries()].sort((a, b) => b[1] - a[1]);
+    // next target and recent trend from the progression model
+    const tg = g.hasWeight ? C.liftTarget(key) : null;
+    const tgBox = tg ? targetBox({ w: tg.w, r: tg.r, kind: tg.kind, why: tg.why, plateau: tg.plateau, perMonth: tg.trend ? Math.round(tg.trend.perMonth * 10) / 10 : null }, tg.unit, false) : '';
     const html = `
       <p class="small"><a href="#/exercises">← Exercises</a></p>
       <div class="page-head"><div><h1>${esc(g.name)}</h1><div class="muted small">${g.count} sessions · ${esc(fmtDate(g.first))} → ${esc(fmtDate(g.last))}</div></div>
@@ -145,13 +148,14 @@
         <div class="card stat"><div class="v ${change > 0 ? 'up' : change < 0 ? 'down' : ''}">${change == null ? '–' : (change >= 0 ? '+' : '') + Math.round(change * 100) + '%'}</div><div class="l">early → recent</div></div>
         <div class="card stat"><div class="v">${pts.filter((p) => p.pr).length}</div><div class="l">personal records</div></div>
       </div>
+      ${tgBox ? `<div class="card target-card" style="margin-bottom:12px">${tgBox}</div>` : ''}
       <div class="card" style="margin-bottom:12px">
         <div class="actions-inline" style="justify-content:space-between;margin-bottom:8px">
           <div class="seg" id="metric-seg">${uniq.map((m) => `<button data-m="${m}" class="${m === metric ? 'on' : ''}">${METRICS[m].label}</button>`).join('')}</div>
           <div class="seg" id="range-seg">${[['3m', '3M'], ['6m', '6M'], ['1y', '1Y'], ['all', 'All']].map(([r, l]) => `<button data-r="${r}" class="${r === range ? 'on' : ''}">${l}</button>`).join('')}</div>
         </div>
         <div id="ex-chart"></div>
-        <div class="muted small" style="margin-top:6px">Filled dots are new personal records. ${g.metric === 'best1' ? 'Est. 1RM = weight × (1 + reps/30), highest set of the day (warm-ups excluded).' : ''}</div>
+        <div class="muted small" style="margin-top:6px">Filled dots are new personal records. ${g.metric === 'best1' ? 'Est. 1RM = weight × (1 + reps/30), highest set of the day (warm-ups excluded).' : ''}<span id="trend-note"></span></div>
       </div>
       <div class="card"><h2>History <span class="muted small">newest first</span></h2>
         <table class="table"><thead><tr><th>Date</th><th>Sets</th></tr></thead><tbody>
@@ -166,10 +170,17 @@
         const draw = () => {
           const cutoff = range === 'all' ? null : C.addDays(C.todayISO(), -{ '3m': 92, '6m': 183, '1y': 366 }[range]);
           const rows = pts.filter((p) => p[metric] > 0 && (!cutoff || p.date >= cutoff));
+          // est. 1RM chart: your recent trend line, carried 4 weeks past today (dashed)
+          let overlay = null;
+          if (metric === 'best1' && tg && tg.trend && tg.gap <= 60 && rows.length) {
+            const from = cutoff && tg.trend.from < cutoff ? cutoff : tg.trend.from, lastD = tg.last.date, ahead = C.addDays(C.todayISO(), 28);
+            overlay = { fit: [{ date: from, y: tg.trend.at(from) }, { date: lastD, y: tg.trend.at(lastD) }], proj: [{ date: lastD, y: tg.trend.at(lastD) }, { date: ahead, y: tg.trend.at(ahead) }] };
+          }
+          $('#trend-note').textContent = overlay ? ' Dashed line: your recent trend, carried 4 weeks ahead.' : '';
           C.lineChart($('#ex-chart'), rows.map((p) => ({
             date: p.date, y: p[metric], pr: p.pr,
             label: `${METRICS[metric].label}: <b>${num(p[metric])}${metric === 'minutes' ? ' min' : metric === 'top' && p.topUnit ? ' ' + p.topUnit : ''}</b>${bestSetText(p) ? '<br>' + esc(bestSetText(p)) : ''}${p.pr ? '<br>★ personal record' : ''}`,
-          })), { label: g.name + ' ' + METRICS[metric].label });
+          })), { label: g.name + ' ' + METRICS[metric].label, overlay });
         };
         $('#metric-seg').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; metric = b.dataset.m; $$('#metric-seg button').forEach((x) => x.classList.toggle('on', x === b)); draw(); };
         $('#range-seg').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; range = b.dataset.r; $$('#range-seg button').forEach((x) => x.classList.toggle('on', x === b)); draw(); };
@@ -404,10 +415,25 @@
         const sup = C.setSupport(s, lp.ex, lp.session);
         return { w: s.w == null ? '' : s.w, r: s.r == null ? '' : s.r, f: !!s.f, done: false, base: s.w == null ? null : s.w, straps: sup.includes('straps'), wraps: sup.includes('wraps') };
       });
-      if (it.sets.length && src.every((s) => s.w > 0 && s.r >= 12)) it.hint = 'You got 12+ reps on every set last time. Try a little more weight today.';
+      // today's target from the progression model (core.js liftTarget)
+      const tg = C.liftTarget(key, date);
+      if (tg) it.target = { w: tg.w, r: tg.r, lastW: tg.last.w, rHi: tg.rHi, kind: tg.kind, why: tg.why, plateau: tg.plateau, perMonth: tg.trend ? r2(tg.trend.perMonth) : null };
     }
     if (!it.sets.length) it.sets = [0, 1, 2].map(blankSet);
     return it;
+  }
+
+  /* the target box shown on an exercise (Today) or on its progress page */
+  function targetBox(t, unit, withButton, used) {
+    const pm = t.perMonth == null ? null : Math.round(Math.abs(t.perMonth) * 10) / 10;
+    const tu = ['db', 'bb', 'kb'].includes(unit) ? 'kg' : unit; // dumbbell / barbell / kettlebell weights are kg
+    const trend = pm == null ? '' : pm < 0.5 ? 'Est. 1RM is holding steady lately.' : `Est. 1RM ${t.perMonth > 0 ? 'up' : 'down'} about ${num(pm)} ${tu} a month lately.`;
+    return `<div class="target${t.plateau ? ' is-plateau' : ''}">
+      <div class="t-top"><span class="t-lbl">${withButton ? 'Today’s target' : 'Next target'}</span><b class="t-val">${esc(num(t.w))} ${esc(unit)} × ${t.r}${t.kind === 'sets' ? ' <small>every set</small>' : ''}</b>
+        ${withButton && t.kind !== 'match' ? `<button class="btn sm${used ? ' on' : ''}" data-act="usetarget">${used ? '✓ Filled in' : 'Use'}</button>` : ''}</div>
+      <div class="t-why">${esc(t.why)}${trend ? ' ' + esc(trend) : ''}</div>
+      ${t.plateau ? '<div class="t-plateau">No new best in your last 5 sessions. A lighter week, about 10% less, often gets progress going again.</div>' : ''}
+    </div>`;
   }
 
   function todayPage(query) {
@@ -457,7 +483,7 @@
         const allDone = !it.cardio && it.sets.length > 0 && it.sets.every((s) => s.done);
         const doneCount = it.cardio ? 0 : it.sets.filter((s) => s.done).length;
         const head = `<div class="head"><a class="name" href="#/exercise/${esc(key)}">${esc(it.name)}</a><span class="actions-inline">${allDone ? '<span class="done-badge">✓ Done</span>' : ''}${it.cardio || allDone ? '' : `<select data-f="unit" aria-label="Weight unit">${['kg', 'db', 'kb', 'bb', 'stack', 'plate', 'lb'].map((u) => `<option ${it.unit === u ? 'selected' : ''}>${u}</option>`).join('')}</select>`}<button class="btn sm" data-act="rmitem" aria-label="Remove ${esc(it.name)}">✕</button></span></div>`;
-        const info = `<div class="muted small">${it.lastDate ? `Last time (${esc(fmtDate(it.lastDate, false))}): ${it.lastHtml}` : 'Not done before — enter your first weight.'}</div>${it.hint ? `<div class="hint">${esc(it.hint)}</div>` : ''}`;
+        const info = `<div class="muted small">${it.lastDate ? `Last time (${esc(fmtDate(it.lastDate, false))}): ${it.lastHtml}` : 'Not done before — enter your first weight.'}</div>${it.target && !allDone ? targetBox(it.target, it.unit, true, it.targetUsed) : it.hint ? `<div class="hint">${esc(it.hint)}</div>` : ''}`;
         if (it.cardio) return `<div class="card item ${it.done ? 'is-complete' : ''}" data-i="${i}">${head}${info}<div class="tset cardio"><span class="n"></span><div class="step"><input data-f="minutes" inputmode="decimal" value="${esc(it.minutes)}" aria-label="Minutes"></div><span class="u">min</span><label class="chk"><input type="checkbox" data-f="cdone" ${it.done ? 'checked' : ''} aria-label="Done"><span>✓</span></label></div></div>`;
         // every set ticked: fold the exercise down to a one-line summary so the next one is easy to reach
         if (allDone && !it.open) {
@@ -612,6 +638,19 @@
           if (autoRest()) swStart(true);
         }
         else if (act === 'undoall') { it.sets.forEach((x) => { x.done = false; }); it.open = false; }
+        else if (act === 'usetarget' && it.target) {
+          const t = it.target, dw = r2(t.w - t.lastW);
+          it.sets.forEach((x) => {
+            if (x.done) return;
+            const atTop = x.w === '' || +x.w === t.lastW;
+            if (x.w !== '' && dw) x.w = r2(Math.max(0, +x.w + dw)); // same step on every set keeps your pyramid
+            if (!atTop) return; // lighter warm-up / back-off sets keep their reps
+            if (t.kind === 'weight' || t.kind === 'back') x.r = x.r === '' ? t.r : Math.min(+x.r, t.r); // heavier: no more reps than last time
+            else if (t.kind === 'sets') x.r = Math.max(+x.r || 0, t.r);
+            else if (t.kind === 'rep') x.r = Math.min(t.rHi, (x.r === '' ? t.r - 1 : +x.r) + 1);
+          });
+          it.targetUsed = true;
+        }
         else if (act === 'openitem') it.open = true;
         else if (act === 'closeitem') it.open = false;
         else if (act === 'sstraps') s.straps = !s.straps;

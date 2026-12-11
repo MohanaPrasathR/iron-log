@@ -317,9 +317,12 @@
     if (!points.length) { el.innerHTML = '<div class="empty">No data in this range.</div>'; return; }
     const W = 720, H = opts.height || 260, m = { l: 44, r: 14, t: 14, b: 28 };
     const xs = points.map((p) => parseISO(p.date).getTime());
-    let x0 = Math.min(...xs), x1 = Math.max(...xs);
+    // optional trend overlay: { fit: [{date, y}, ...], proj: [{date, y}, ...] } drawn as a faint line and a dashed projection
+    const ov = opts.overlay || null, ovPts = ov ? [...(ov.fit || []), ...(ov.proj || [])] : [];
+    const ovX = ovPts.map((p) => parseISO(p.date).getTime());
+    let x0 = Math.min(...xs, ...ovX), x1 = Math.max(...xs, ...ovX);
     if (x0 === x1) { x0 -= 86400000 * 15; x1 += 86400000 * 15; }
-    const ys = points.map((p) => p.y);
+    const ys = points.map((p) => p.y).concat(ovPts.map((p) => p.y));
     const ticks = niceTicks(Math.min(...ys, opts.zero ? 0 : Infinity), Math.max(...ys));
     const y0 = ticks[0], y1 = ticks[ticks.length - 1];
     const X = (t) => m.l + ((t - x0) / (x1 - x0)) * (W - m.l - m.r);
@@ -335,6 +338,10 @@
     }
     const path = points.map((p, i) => `${i ? 'L' : 'M'}${X(xs[i]).toFixed(1)},${Y(p.y).toFixed(1)}`).join('');
     svg += `<path d="${path}" fill="none" stroke="${color}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" opacity=".9"/>`;
+    if (ov) {
+      const seg = (pp, cls) => (pp && pp.length > 1 ? `<path class="${cls}" fill="none" stroke-linecap="round" d="${pp.map((p, i) => `${i ? 'L' : 'M'}${X(parseISO(p.date).getTime()).toFixed(1)},${Y(p.y).toFixed(1)}`).join('')}"/>` : '');
+      svg += seg(ov.fit, 'trend-fit') + seg(ov.proj, 'trend-proj');
+    }
     const show = points.length <= 90;
     points.forEach((p, i) => {
       if (show || p.pr) svg += `<circle cx="${X(xs[i]).toFixed(1)}" cy="${Y(p.y).toFixed(1)}" r="${p.pr ? 4.5 : 3}" fill="${p.pr ? color : 'var(--surface)'}" stroke="${color}" stroke-width="2"/>`;
@@ -749,8 +756,127 @@
     };
   }
 
+  /* ---------- progression model: today's target weight and reps ----------
+     Per exercise: a recency-weighted linear trend of estimated 1RM over recent sessions,
+     your usual rep range and weight step read from history, and double progression
+     (add a rep until the top of your range, then add weight). Runs on the device. */
+  const PROG = { window: 8, maxAge: 180, halfLife: 42, minSessions: 3, minSpan: 14 };
+  const UNIT_FAMILY = (u) => (!u || u === 'kg' || u === 'db' || u === 'bb' || u === 'kb' ? 'kg' : u);
+  const UNIT_STEP = { kg: 2.5, db: 2.5, bb: 2.5, kb: 2, lb: 5, stack: 1, plate: 1 };
+  const r2 = (n) => Math.round(n * 100) / 100;
+  const median = (a) => { const b = a.slice().sort((x, y) => x - y); return b.length ? b[Math.floor(b.length / 2)] : 0; };
+
+  /* one row per session: working sets with both weight and reps, in the unit family used last */
+  function liftHistory(g, beforeDate) {
+    const rows = [];
+    g.series.forEach((p) => {
+      if (beforeDate && p.date >= beforeDate) return;
+      const sets = [];
+      p.entries.forEach((e) => e.ex.sets.forEach((s) => { if (!s.warm && s.w > 0 && s.r > 0) sets.push(s); }));
+      if (!sets.length) return;
+      const top = sets.reduce((a, s) => (P.est1RM(s.w, s.r) > P.est1RM(a.w, a.r) ? s : a));
+      rows.push({ date: p.date, sets, top, e: P.est1RM(top.w, top.r), fam: UNIT_FAMILY(top.u), unit: top.u || 'kg' });
+    });
+    if (!rows.length) return rows;
+    const fam = rows[rows.length - 1].fam;
+    return rows.filter((r) => r.fam === fam);
+  }
+
+  /* weighted least squares of est. 1RM against days; older sessions count less (half-life in days) */
+  function liftTrend(rows, atDate, halfLife = PROG.halfLife) {
+    const x = (d) => daysBetween(rows[0].date, d);
+    let sw = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+    rows.forEach((r) => {
+      const w = Math.pow(0.5, Math.max(0, daysBetween(r.date, atDate)) / halfLife), xi = x(r.date);
+      sw += w; sx += w * xi; sy += w * r.e; sxx += w * xi * xi; sxy += w * xi * r.e;
+    });
+    const den = sw * sxx - sx * sx;
+    let b = den > 1e-9 ? (sw * sxy - sx * sy) / den : 0;
+    const mean = sy / sw;
+    b = Math.max(-0.1 * mean / 30, Math.min(0.1 * mean / 30, b)); // never extrapolate more than ±10% a month
+    const a = (sy - b * sx) / sw;
+    return { a, b, from: rows[0].date, at: (d) => a + b * x(d) };
+  }
+
+  /* the jump you usually make between weights on this exercise */
+  function liftStep(rows, unit) {
+    const ws = [...new Set(rows.flatMap((r) => r.sets.map((s) => s.w)))].sort((a, b) => a - b);
+    const cnt = new Map();
+    for (let i = 1; i < ws.length; i++) { const d = Math.round((ws[i] - ws[i - 1]) * 4) / 4; if (d > 0 && d <= 10) cnt.set(d, (cnt.get(d) || 0) + 1); }
+    const best = [...cnt.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
+    return best ? best[0] : (UNIT_STEP[unit] || 2.5);
+  }
+
+  function liftTarget(key, date, opt = {}) {
+    const g = S.G.get(key);
+    if (!g || !g.hasWeight) return null;
+    date = date || todayISO();
+    const rows = liftHistory(g, date).filter((r) => daysBetween(r.date, date) <= 365);
+    if (!rows.length) return null;
+    const last = rows[rows.length - 1];
+    const recent = rows.filter((r) => daysBetween(r.date, date) <= PROG.maxAge).slice(-(opt.window || PROG.window));
+    const unit = last.unit, step = liftStep(rows.slice(-15), unit), gap = daysBetween(last.date, date);
+    const est = (w, r) => P.est1RM(w, r);
+
+    // your rep range: the middle half of reps on your heaviest sets lately
+    const heavy = (recent.length ? recent : [last]).flatMap((r) => r.sets.filter((s) => s.w >= r.top.w).map((s) => s.r)).sort((a, b) => a - b);
+    const q = (f) => heavy[Math.min(heavy.length - 1, Math.floor(f * heavy.length))];
+    let rHi = Math.round(q(0.75)), rLo = Math.round(q(0.25));
+    if (rHi - rLo < 2) rLo = Math.max(1, rHi - 2);
+
+    const W0 = last.top.w, R0 = last.top.r, atTop = last.sets.filter((s) => s.w === W0), minAtTop = Math.min(...atTop.map((s) => s.r));
+    // trend: only for the slope (shown as "+x a month" and used for plateaus); back-tests showed extrapolating it adds noise
+    const trend = recent.length >= PROG.minSessions && daysBetween(recent[0].date, last.date) >= PROG.minSpan ? liftTrend(recent, date, opt.halfLife) : null;
+    // today's strength: half the median of the last 3 sessions, half the last one (most accurate in back-tests)
+    const med3 = median(rows.slice(-3).map((x) => x.e));
+    const eNow = 0.5 * med3 + 0.5 * last.e;
+    // a break is relative to how often you usually do this exercise
+    const gaps = recent.slice(1).map((x, i) => daysBetween(recent[i].date, x.date));
+    const usual = gaps.length >= 2 ? median(gaps) : 10;
+    const easeAt = Math.max(28, Math.round(usual * 2.5)), lighterAt = Math.max(56, easeAt * 2);
+
+    let w = W0, r = R0, kind, why;
+    if (gap > lighterAt) {
+      const down = Math.max(step, Math.round((W0 * 0.1) / step) * step);
+      w = r2(Math.max(step, W0 - down)); r = Math.max(rLo, R0);
+      kind = 'back'; why = `First time in ${Math.round(gap / 7)} weeks, so start about 10% lighter and build back up.`;
+    } else if (gap > easeAt) {
+      r = Math.max(1, R0 - 2);
+      kind = 'back'; why = `It has been ${Math.round(gap / 7)} weeks, so ease back in at the same weight.`;
+    } else if (rows.length < 2) {
+      r = R0 + 1; kind = 'rep'; why = 'Same weight as last time, one more rep.';
+    } else if (minAtTop >= rHi || R0 >= rHi + 2) {
+      w = r2(W0 + step);
+      r = Math.max(rLo, Math.min(rHi, Math.round(30 * (last.e / w - 1))));
+      kind = 'weight'; why = `You reached ${R0} reps last time, the top of your ${rLo}–${rHi} range, so add ${num(step)}.`;
+    } else if (R0 >= rHi && atTop.length > 1) {
+      r = rHi; kind = 'sets'; why = `Get every set to ${rHi} reps (last time ${atTop.map((s) => s.r).join(', ')}), then add weight.`;
+    } else {
+      r = Math.min(rHi, R0 + 1);
+      kind = 'rep'; why = `Same weight, aim for ${r} reps (last time ${R0}). Add weight once you reach ${rHi}.`;
+    }
+    // a target far above your current strength is not useful
+    const tooMuch = () => est(w, r) > Math.max(eNow, last.e) * 1.08;
+    if (kind === 'weight' && tooMuch()) { w = W0; r = R0 + 1; kind = 'rep'; why = `Going up ${num(step)} is a big jump here, so add a rep at this weight instead.`; }
+    if (kind !== 'back' && tooMuch()) { w = W0; r = R0; kind = 'match'; why = 'Your last session was above your usual level, so match it first.'; }
+
+    // plateau: no new best in the last 5 sessions and a flat trend
+    let plateau = false;
+    if (trend && recent.length >= 6) {
+      const best5 = Math.max(...recent.slice(-5).map((x) => x.e)), before = Math.max(...recent.slice(0, -5).map((x) => x.e));
+      plateau = best5 <= before && trend.b * 30 <= eNow * 0.005;
+    }
+    return {
+      key, name: g.name, w, r, unit, step, kind, why, rLo, rHi, plateau, gap,
+      last: { date: last.date, w: W0, r: R0, e: last.e },
+      e: est(w, r), n: recent.length, level: eNow, usual,
+      trend: trend ? { perMonth: trend.b * 30, pct: eNow ? (trend.b * 30) / eNow : 0, at: trend.at, from: recent[0].date } : null,
+    };
+  }
+
   window.Core = {
     predictDay, splitModel, _jacc: jacc,
+    liftTarget, liftHistory, liftTrend,
     SORE_LEVELS, sessionMuscles, pendingSoreness, setSoreness,
     supportOf, supportFromText, supportChips, SUPPORT_LABEL, setSupport, supMixed, savePrefs,
     MUSCLES, SMALL_MUSCLES, muscleOf, muscleLast, exercisesFor, suggestFor, LIBRARY, defaultUnitFor,

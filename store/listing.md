@@ -27,6 +27,7 @@ Pick what you are training and your exercises appear with the weights and reps f
 WHAT YOU GET
 • Today screen: your exercises with last time's weights, ready to log
 • Up next: LastSet learns your split (including A/B weeks) and suggests today's workout
+• Today's target: a weight and rep goal for every exercise, worked out from your own progress
 • One-tap rest stopwatch that keeps counting even if you leave the app
 • Straps and wrist wraps noted per set
 • Next-day soreness check-in so you know which sessions worked
