@@ -979,6 +979,8 @@
   }
 
   async function boot() {
+    // register first, so the app also works offline (and installs) before anyone signs in
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
     if (cloudOn) {
       window.Cloud.readAuth();
       const r = window.Cloud.consumeRedirect();
@@ -993,7 +995,6 @@
       initRestBar();
       route();
       if (cloudOn) window.Cloud.start();
-      if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
     } catch (e) { app.innerHTML = `<div class="empty"><h2>Could not start</h2><p class="muted">${esc(e.message)}</p></div>`; console.error(e); }
   }
   boot();
