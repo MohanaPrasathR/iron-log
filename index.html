@@ -11,6 +11,39 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<div id="intro" class="intro" aria-hidden="true">
+  <div class="intro-grain"></div>
+  <div class="intro-wipe"></div>
+  <div class="intro-core">
+    <svg class="intro-mark" viewBox="0 0 64 64">
+      <defs><linearGradient id="ig" gradientUnits="userSpaceOnUse" x1="0" y1="8" x2="0" y2="56"><stop offset="0" stop-color="#f0d675"/><stop offset="1" stop-color="#c09524"/></linearGradient></defs>
+      <rect class="d0" x="2" y="2" width="60" height="60" rx="13" pathLength="1"/>
+      <path class="d1" d="M19 32h26" pathLength="1"/>
+      <path class="d2" d="M19 17v30" pathLength="1"/>
+      <path class="d2" d="M45 17v30" pathLength="1"/>
+      <path class="d3" d="M12 24v16" pathLength="1"/>
+      <path class="d3" d="M52 24v16" pathLength="1"/>
+    </svg>
+    <div class="intro-name"><span>L</span><span>A</span><span>S</span><span>T</span><span>S</span><span>E</span><span>T</span></div>
+    <div class="intro-tag">Log it · Lift it · Beat it</div>
+    <div class="intro-bar"><i></i></div>
+  </div>
+</div>
+<script>
+(function () {
+  // plays once per app launch; tap to skip; shorter fade-only version for reduced motion
+  var el = document.getElementById('intro');
+  var seen = false;
+  try { seen = sessionStorage.getItem('lastset:intro') === '1'; sessionStorage.setItem('lastset:intro', '1'); } catch (e) { /* ignore */ }
+  if (seen) { el.remove(); return; }
+  var calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (calm) el.classList.add('calm');
+  var done = false;
+  function end() { if (done) return; done = true; el.classList.add('out'); setTimeout(function () { el.remove(); }, 450); }
+  el.addEventListener('click', end);
+  setTimeout(function () { if (!done) { done = true; el.remove(); } }, calm ? 1100 : 2900);
+})();
+</script>
 <header class="top">
   <a class="brand" href="#/today"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg> LastSet</a>
   <nav class="tabs" id="tabs">
