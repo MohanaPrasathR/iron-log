@@ -9,6 +9,7 @@ Copy these into Play Console. Graphics are in this folder.
 | Contains ads | No |
 | App icon | `play-icon-512.png` (512 × 512) |
 | Feature graphic | `feature-graphic-1024x500.png` (1024 × 500) |
+| Phone screenshots | `screenshot-1-up-next.png` to `screenshot-4-soreness.png` (1080 × 1920, upload in this order) |
 | Privacy policy URL | https://lastset.pages.dev/privacy.html |
 | Account deletion URL | https://lastset.pages.dev/privacy.html#delete |
 | Website | https://lastset.pages.dev |
