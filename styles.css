@@ -265,6 +265,15 @@ body.has-tray .toast { bottom: calc(var(--nav-h) + 100px + env(safe-area-inset-b
 .supbtn.mini.on { background: var(--gold-soft); border-color: var(--gold-line); color: var(--accent); }
 .supbtn.mini.on::before { content: '✓'; margin-right: 4px; }
 .set-foot .delta { margin: 0 2px 0 auto; }
+/* remove one set: quiet bin at the end of the set's line */
+.setx { flex: none; margin-left: auto; width: 34px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid transparent; border-radius: 10px; background: none; color: var(--faint); cursor: pointer; padding: 0; }
+.set-foot .delta + .setx { margin-left: 4px; }
+.setx svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.setx:hover, .setx:focus-visible { color: var(--bad); border-color: var(--line2); }
+.setx:active { transform: scale(.92); color: var(--bad); }
+.toast { display: flex; align-items: center; gap: 12px; width: max-content; }
+.toast-act { flex: none; border: 0; border-radius: 999px; background: var(--bg); color: var(--accent); font: inherit; font-weight: 800; cursor: pointer; padding: 6px 14px; }
+[data-theme="light"] .toast-act { color: var(--text); }
 .tset.is-done .set-foot { opacity: .8; }
 .sup-tag { display: inline-block; font-style: normal; font-size: 11px; font-weight: 750; line-height: 1.5; color: var(--accent); background: var(--gold-soft); border: 1px solid var(--gold-line); border-radius: 999px; padding: 0 7px; margin-left: 4px; vertical-align: 1px; white-space: nowrap; }
 @media (max-width: 340px) { .supbtn.mini { padding: 0 9px; } }

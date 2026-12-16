@@ -9,9 +9,16 @@
 
   /* ---------- helpers ---------- */
   let toastT;
-  function toast(msg) {
+  /* action: optional { label, run } shown as a button in the toast (e.g. Undo) */
+  function toast(msg, action) {
     const t = $('#toast'); t.textContent = msg; t.hidden = false;
-    clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 3200);
+    if (action) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'toast-act'; b.textContent = action.label;
+      b.onclick = () => { t.hidden = true; clearTimeout(toastT); action.run(); };
+      t.append(b);
+    }
+    clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, action ? 6000 : 3200);
   }
   function openModal(html, mount) {
     const m = $('#modal');
@@ -498,7 +505,7 @@
               <div class="step"><button data-act="wdec" aria-label="Less weight">−</button><input data-f="w" inputmode="decimal" value="${esc(s.w)}" placeholder="${esc(it.unit)}" aria-label="Weight"><button data-act="winc" aria-label="More weight">+</button></div>
               <div class="step"><button data-act="rdec" aria-label="Fewer reps">−</button><input data-f="r" inputmode="numeric" value="${esc(s.r)}" placeholder="reps" aria-label="Reps"><button data-act="rinc" aria-label="More reps">+</button></div>
               <label class="chk"><input type="checkbox" data-f="done" ${s.done ? 'checked' : ''} aria-label="Set done"><span>✓</span></label>
-              <div class="set-foot"><button class="supbtn mini ${s.straps ? 'on' : ''}" data-act="sstraps" aria-pressed="${!!s.straps}" aria-label="Straps on set ${j + 1}">Straps</button><button class="supbtn mini ${s.wraps ? 'on' : ''}" data-act="swraps" aria-pressed="${!!s.wraps}" aria-label="Wrist wraps on set ${j + 1}">Wrist wraps</button>${dlt ? `<span class="delta ${dlt > 0 ? 'up' : 'down'}">${dlt > 0 ? '+' : ''}${dlt}</span>` : ''}</div></div>`;
+              <div class="set-foot"><button class="supbtn mini ${s.straps ? 'on' : ''}" data-act="sstraps" aria-pressed="${!!s.straps}" aria-label="Straps on set ${j + 1}">Straps</button><button class="supbtn mini ${s.wraps ? 'on' : ''}" data-act="swraps" aria-pressed="${!!s.wraps}" aria-label="Wrist wraps on set ${j + 1}">Wrist wraps</button>${dlt ? `<span class="delta ${dlt > 0 ? 'up' : 'down'}">${dlt > 0 ? '+' : ''}${dlt}</span>` : ''}${it.sets.length > 1 ? `<button class="setx" data-act="rmset" aria-label="Remove set ${j + 1}" title="Remove set"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5h9l1-12.5M10 11v5.5M14 11v5.5"/></svg></button>` : ''}</div></div>`;
           }).join('')}</div>
           <div class="item-actions">${allDone
             ? '<button class="btn sm tickall on" data-act="closeitem">✓ Done · fold up</button>'
@@ -655,6 +662,15 @@
         else if (act === 'closeitem') it.open = false;
         else if (act === 'sstraps') s.straps = !s.straps;
         else if (act === 'swraps') s.wraps = !s.wraps;
+        else if (act === 'rmset') {
+          if (it.sets.length < 2) return; // the ✕ by the name removes the whole exercise
+          const j = +sEl.dataset.s, gone = it.sets.splice(j, 1)[0];
+          toast(`Set ${j + 1} removed`, { label: 'Undo', run: () => {
+            if (!plan.items.includes(it)) return; // already saved or removed
+            it.sets.splice(Math.min(j, it.sets.length), 0, gone); savePlan();
+            if ((location.hash || '#/today').startsWith('#/today')) render();
+          } });
+        }
         else if (act === 'addset') { const l = it.sets[it.sets.length - 1]; it.sets.push(l ? { w: l.w, r: l.r, f: l.f, done: false, base: l.base, straps: !!l.straps, wraps: !!l.wraps } : blankSet()); }
         else if (act === 'incall') it.sets.forEach((x) => { x.w = r2((x.w === '' ? 0 : +x.w) + stepOf(it.unit)); });
         else if (act === 'winc') s.w = r2((s.w === '' ? 0 : +s.w) + stepOf(it.unit));
