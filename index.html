@@ -24,21 +24,7 @@
     <div class="intro-bar"><i></i></div>
   </div>
 </div>
-<script>
-(function () {
-  // plays once per app launch; tap to skip; shorter fade-only version for reduced motion
-  var el = document.getElementById('intro');
-  var seen = false;
-  try { seen = sessionStorage.getItem('lastset:intro') === '1'; sessionStorage.setItem('lastset:intro', '1'); } catch (e) { /* ignore */ }
-  if (seen) { el.remove(); return; }
-  var calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (calm) el.classList.add('calm');
-  var done = false;
-  function end() { if (done) return; done = true; el.classList.add('out'); setTimeout(function () { el.remove(); }, 450); }
-  el.addEventListener('click', end);
-  setTimeout(function () { if (!done) { done = true; el.remove(); } }, calm ? 1000 : 2050);
-})();
-</script>
+<script src="intro.js"></script>
 <header class="top">
   <a class="brand" href="#/today"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg> LastSet</a>
   <nav class="tabs" id="tabs">

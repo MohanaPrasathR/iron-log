@@ -1,0 +1,15 @@
+# Security headers for every page. Cloudflare Pages and Netlify read this file; serve.js applies it locally.
+# Content-Security-Policy:
+#   scripts only from this site (no inline scripts, no eval), so injected text can never run as code
+#   network calls only to this site and the Supabase project (sign-in and backup)
+#   pictures from this site plus Google profile photos
+#   no other site may show LastSet inside a frame (stops click-jacking)
+# If you move to another Supabase project, change its address in connect-src too.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; connect-src 'self' https://ixhtaazffsvxmwnzfecv.supabase.co; font-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()
+  Cross-Origin-Opener-Policy: same-origin
+  Strict-Transport-Security: max-age=31536000
