@@ -389,6 +389,9 @@
 
   /* ---------- TODAY (plan + log in one place) ---------- */
   let plan = null;
+  // what the Today screen was drawn from, so a sync that brings new data can redraw it
+  let todaySig = '';
+  const dataSig = () => { const l = S.sessions[S.sessions.length - 1]; return `${S.sessions.length}|${S.metaTime || 0}|${l ? l.date + ':' + (l.mtime || 0) : ''}`; };
   const STEP = { kg: 2.5, db: 2.5, bb: 2.5, kb: 2, lb: 5, stack: 1, plate: 1 };
   const stepOf = (u) => STEP[u] || 2.5;
   const r2 = (n) => Math.round(n * 100) / 100;
@@ -593,6 +596,7 @@
       const fb = $('#tray-finish'), fc = finishCount();
       if (fb) { fb.hidden = !fc; showTray(true); fb.innerHTML = `Save<small>${fc} set${fc === 1 ? '' : 's'}</small>`; fb.setAttribute('aria-label', `Finish and save ${fc} ticked set${fc === 1 ? '' : 's'}`); fb.onclick = finish; }
       wire();
+      todaySig = dataSig();
       justPicked = null;
       if (jumpTo) {
         const m = jumpTo; jumpTo = null;
@@ -1403,6 +1407,10 @@
       paintPill();
       const p = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0];
       if (['', 'today'].includes(p) && needsWelcome()) { route(); return; } // first sync found nothing: new account
+      // Today with nothing in progress: redraw, so workouts that just arrived (first sign-in on a new phone) show at once.
+      // Not while you are typing or have exercises open, so a sync never jumps the screen mid-workout.
+      const typing = document.activeElement && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
+      if (['', 'today'].includes(p) && $('#modal').hidden && !typing && !(plan && plan.items.length) && dataSig() !== todaySig) { route(); return; }
       if (!['', 'today', 'add', 'manage', 'welcome', 'body'].includes(p) && $('#modal').hidden) route();
     },
   };
