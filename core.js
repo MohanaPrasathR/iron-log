@@ -536,6 +536,7 @@
     if (muscleCache.has(s)) return muscleCache.get(s);
     let res = 'Other';
     for (const [m, re] of MUSCLE_RULES) if (re.test(s)) { res = m; break; }
+    if (res === 'Other') res = LIB_GROUP.get(P.nameKey(name)) || res; // body-map exercises the name rules miss
     muscleCache.set(s, res);
     return res;
   }
@@ -561,8 +562,17 @@
     Neck: [['Neck crunches', 'kg'], ['Neck extension', 'kg']],
     Cardio: [['Cycling', 'min'], ['Treadmill', 'min'], ['Rowing machine', 'min'], ['Air bike', 'min'], ['Swimming', 'min']],
   };
-  const LIB_UNIT = new Map();
+  const LIB_UNIT = new Map(), LIB_GROUP = new Map();
   Object.keys(LIBRARY).forEach((m) => LIBRARY[m].forEach(([n, u]) => LIB_UNIT.set(P.nameKey(n), u)));
+  /* more starter exercises (the body map's per-muscle lists): [{ name, unit, group }] */
+  function addLibrary(list) {
+    list.forEach(({ name, unit, group }) => {
+      const k = P.nameKey(name);
+      if (!LIB_UNIT.has(k)) LIB_UNIT.set(k, unit);
+      if (!LIB_GROUP.has(k)) LIB_GROUP.set(k, group);
+    });
+    muscleCache.clear();
+  }
   /* a good weight unit for an exercise you have never logged */
   function defaultUnitFor(name) {
     let u = LIB_UNIT.get(P.nameKey(name)) || 'kg';
@@ -889,7 +899,7 @@
     liftTarget, liftHistory, liftTrend,
     SORE_LEVELS, sessionMuscles, pendingSoreness, setSoreness,
     supportOf, supportFromText, supportChips, SUPPORT_LABEL, setSupport, supMixed, savePrefs,
-    MUSCLES, SMALL_MUSCLES, muscleOf, muscleLast, exercisesFor, suggestFor, LIBRARY, defaultUnitFor,
+    MUSCLES, SMALL_MUSCLES, muscleOf, muscleLast, exercisesFor, suggestFor, LIBRARY, defaultUnitFor, addLibrary,
     P, esc, num, fmtDate, fmtDay, parseISO, todayISO, daysBetween, addDays, weekStart, MONTHS,
     wStr, repStr, fmtSets, setsToText,
     S, DB, hooks, snapshot, mergeBlob, applyBlob, load, saveSessions, saveAliases, rebuild, canon, keyOf, groupsSorted, lastPerformance, mergeSuggestions,

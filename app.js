@@ -427,6 +427,8 @@
       if (tg) it.target = { w: tg.w, r: tg.r, lastW: tg.last.w, rHi: tg.rHi, kind: tg.kind, why: tg.why, plateau: tg.plateau, perMonth: tg.trend ? r2(tg.trend.perMonth) : null };
     }
     if (!it.sets.length) it.sets = [0, 1, 2].map(blankSet);
+    const tp = typePlan();
+    if (!lp && tp) it.hint = `New exercise: start light. Aim for ${tp.plan.sets} sets of ${tp.plan.reps} reps with ${tp.plan.rest} rest.`;
     return it;
   }
 
@@ -540,7 +542,13 @@
       app.innerHTML = `
         <div class="today-head"><div><div class="eyebrow">${plan.date === today ? 'Today' : 'Workout day'}</div><h1>${esc(dateTitle)}</h1></div><label class="date-pill" title="Change date"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span>Date</span><input type="date" id="t-date" value="${esc(plan.date)}" aria-label="Change date"></label></div>
         ${nextCard}
-        ${!S.sessions.some((x) => x.exercises.length) ? `<div class="card welcome" style="margin-bottom:12px"><h2>Welcome to LastSet</h2><p class="small" style="margin:0 0 10px">Pick what you are training below and your exercises appear. Enter your weights and reps, tick each set, then save. Next time the app shows what you lifted last time so you can add weight.</p><div class="actions-inline"><a class="btn sm" href="#/manage/data">Import my old notes</a><a class="btn sm" href="#/manage/settings">Settings (kg / lb)</a></div></div>` : ''}
+        ${!hasWorkouts() ? (() => {
+          const tp = typePlan(), pf = profile();
+          return `<div class="card welcome" style="margin-bottom:12px"><h2>${pf && pf.name ? 'Welcome, ' + esc(pf.name) : 'Welcome to LastSet'}</h2>
+            ${tp ? `<div class="bt-stats sm"><div><b>${tp.plan.sets}</b><span>sets</span></div><div><b>${tp.plan.reps}</b><span>reps</span></div><div><b>${tp.plan.rest}</b><span>rest</span></div></div><p class="small muted" style="margin:8px 0 10px">Your ${esc(tp.name.toLowerCase())} starting plan. Pick a muscle, enter your weights and reps, tick each set, then save. Next time you will see what you lifted so you can add weight.</p>`
+              : '<p class="small" style="margin:0 0 10px">Pick what you are training below and your exercises appear. Enter your weights and reps, tick each set, then save. Next time the app shows what you lifted last time so you can add weight.</p>'}
+            <div class="actions-inline"><a class="btn sm primary" href="#/body">Open body map</a><a class="btn sm" href="#/manage/data">Import my old notes</a>${pf && pf.done && !pf.skipped ? '' : '<a class="btn sm" href="#/welcome/1">Set up my plan</a>'}</div></div>`;
+        })() : ''}
         ${(() => {
           const pend = C.pendingSoreness();
           if (!pend) return '';
@@ -551,7 +559,7 @@
             ${pend.muscles.map((m) => soreRow(pend.session, m)).join('')}
             <div class="actions-inline" style="margin-top:6px"><button class="btn sm" data-act="soreskip" data-d="${esc(pend.session.date)}">Skip</button></div></div>`;
         })()}
-        <div class="card" style="margin-bottom:12px"><h2>${nextCard ? 'Or pick muscles yourself' : 'What are you training?'}</h2>
+        <div class="card" style="margin-bottom:12px"><h2>${nextCard ? 'Or pick muscles yourself' : 'What are you training?'} <a class="small bm-link" href="#/body"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2.3"/><path d="M6 8.5h12M12 8.5v6M12 14.5l-3 7M12 14.5l3 7M6 8.5l-2 5M18 8.5l2 5"/></svg>Body map</a></h2>
           <div class="mchips">${C.MUSCLES.map((m) => `<button class="mchip ${plan.muscles.includes(m) ? 'on' : ''}" data-act="muscle" data-m="${m}">${m}<small>${ago(m)}</small></button>`).join('')}</div>
           ${!plan.muscles.length && sug && !nextCard ? `<p class="small muted" style="margin:10px 0 0">Suggested: <button class="btn sm" data-act="muscle" data-m="${sug}">${sug}</button> (${last[sug] ? 'last trained ' + ago(sug) : 'not trained yet'})</p>` : ''}</div>
         ${logged}
@@ -722,8 +730,13 @@
   function settingsTab(head) {
     const unit = S.prefs.defaultUnit || 'kg', theme = S.prefs.theme === 'light' ? 'light' : 'dark';
     const seg = (id, opts, cur) => `<div class="seg" id="${id}" role="group">${opts.map(([v, l]) => `<button data-v="${v}" class="${cur === v ? 'on' : ''}" aria-pressed="${cur === v}">${l}</button>`).join('')}</div>`;
+    const pf = profile(), tp = typePlan();
+    const facts = pf && !pf.skipped ? [pf.name ? esc(pf.name) : '', pf.age ? pf.age + ' years' : '', pf.kg ? fmtWeight(pf.kg, pf.wUnit) : '', pf.cm ? fmtHeight(pf.cm, pf.hUnit) : '', tp ? esc(tp.name) : ''].filter(Boolean) : [];
     return {
       html: head + `
+        <div class="card" style="margin-bottom:12px"><h2>Your profile</h2>
+          ${facts.length ? `<p class="small" style="margin:0 0 4px">${facts.join(' · ')}</p>${tp ? `<p class="small muted" style="margin:0 0 10px">Starting plan: ${tp.plan.sets} sets of ${tp.plan.reps} reps, ${tp.plan.rest} rest.</p>` : ''}` : '<p class="small muted" style="margin:0 0 10px">Add your age, weight, height and body type to get a starting plan.</p>'}
+          <div class="actions-inline"><a class="btn sm" href="#/welcome/1?edit=1">${facts.length ? 'Edit profile' : 'Set up profile'}</a><a class="btn sm" href="#/body">Body map</a></div></div>
         <div class="card" style="margin-bottom:12px"><h2>Preferences</h2>
           <div class="form-row">
             <div class="field"><span>Weight unit for new exercises</span>${seg('set-unit', [['kg', 'kg'], ['lb', 'lb']], unit)}</div>
@@ -732,7 +745,9 @@
           <label class="small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="set-auto" ${autoRest() ? 'checked' : ''}> Start the rest stopwatch when I tick a set</label>
         </div>
         <div class="card" style="margin-bottom:12px"><h2>Soreness check-ins</h2><p class="small muted" style="margin:0">The day after a workout, the Today screen asks how each muscle feels. Feeling it means the session did its job. You can also set it from any day in the Log.</p></div>
-        <div class="card"><h2>Your data</h2><p class="small muted" style="margin:0 0 10px">Your workouts are stored only in this browser on this device. Nothing is uploaded and nobody else can see them. They do not sync between devices, so use <a href="#/manage/data">Download backup</a> now and then, especially before clearing your browser data.</p></div>`,
+        <div class="card"><h2>Your data</h2><p class="small muted" style="margin:0 0 10px">${cloudOn && window.Cloud.session()
+          ? 'Your workouts and profile are backed up to your own account and work offline on this phone. Only you can see them. You can also <a href="#/manage/data">download a backup</a> any time.'
+          : 'Your workouts are stored only in this browser on this device. Nothing is uploaded and nobody else can see them. They do not sync between devices, so use <a href="#/manage/data">Download backup</a> now and then, especially before clearing your browser data.'}</p></div>`,
       mount() {
         $('#set-unit').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; S.prefs.defaultUnit = b.dataset.v; C.savePrefs(); route(); };
         $('#set-theme').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; S.prefs.theme = b.dataset.v; C.savePrefs(); applyTheme(); route(); };
@@ -930,17 +945,350 @@
     };
   }
 
+  /* ---------- welcome flow (new accounts) and body map ---------- */
+  const B = window.Body;
+  const KG_LB = 2.20462;
+  const profile = () => S.prefs.profile || null;
+  const hasWorkouts = () => S.sessions.some((x) => x.exercises.length);
+  // a new account sees the welcome steps once; with cloud backup, only after the first sync shows there is nothing to bring back
+  const needsWelcome = () => !(profile() && profile().done) && !hasWorkouts() && (!cloudOn || window.Cloud.status.at > 0);
+  const typePlan = () => { const p = profile(); return p && B.TYPES[p.type] ? B.TYPES[p.type] : null; };
+  const calm = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const fmtHeight = (cm, u) => {
+    if (u !== 'ft') return Math.round(cm) + ' cm';
+    const t = cm / 2.54; let ft = Math.floor(t / 12), inch = Math.round(t - ft * 12);
+    if (inch === 12) { ft += 1; inch = 0; }
+    return `${ft} ft ${inch} in`;
+  };
+  const fmtWeight = (kg, u) => (u === 'lb' ? Math.round(kg * KG_LB) + ' lb' : Math.round(kg * 10) / 10 + ' kg');
+  const easeIO = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+
+  let wel = null, welStep = 0;
+  // the half-filled answers survive a reload (or the phone closing the app) until you finish
+  const keepDraft = () => { try { sessionStorage.setItem('lastset:wel', JSON.stringify(wel)); } catch (e) { /* ignore */ } };
+  const dropDraft = () => { wel = null; try { sessionStorage.removeItem('lastset:wel'); } catch (e) { /* ignore */ } };
+  function welDraft() {
+    if (wel) return wel;
+    try { wel = JSON.parse(sessionStorage.getItem('lastset:wel') || 'null'); } catch (e) { wel = null; }
+    if (wel) return wel;
+    const p = profile() || {}, u = cloudOn && window.Cloud.session() ? window.Cloud.session().user : null;
+    wel = { name: p.name || (u && u.name ? u.name.split(' ')[0] : ''), age: p.age || '', kg: p.kg || '', cm: p.cm || '', wUnit: p.wUnit || S.prefs.defaultUnit || 'kg', hUnit: p.hUnit || 'cm', type: p.type || '' };
+    return wel;
+  }
+  async function saveProfile() {
+    const d = welDraft();
+    S.prefs.profile = Object.assign({}, profile() || {}, { name: d.name.trim(), age: +d.age || null, kg: +d.kg || null, cm: +d.cm || null, wUnit: d.wUnit, hUnit: d.hUnit, type: d.type || null, done: Date.now(), skipped: false });
+    if (!hasWorkouts()) S.prefs.defaultUnit = d.wUnit === 'lb' ? 'lb' : 'kg';
+    await C.savePrefs();
+    dropDraft();
+  }
+  function welcomePage(stepArg, query) {
+    const edit = new URLSearchParams(query || '').get('edit') === '1';
+    const step = Math.max(edit ? 1 : 0, Math.min(3, parseInt(stepArg, 10) || 0));
+    return { custom() { renderWelcome(step, edit); } };
+  }
+  function renderWelcome(step, edit, still) {
+    const d = welDraft(), dir = still ? '' : step >= welStep ? 'fwd' : 'back';
+    welStep = step;
+    const q = edit ? '?edit=1' : '';
+    const go = (n) => { location.hash = `#/welcome/${n}${q}`; };
+    const T = B.TYPES, keys = ['ecto', 'meso', 'endo'];
+    const top = `<div class="wel-top">${step > (edit ? 1 : 0) ? '<button class="wel-back" data-act="wback" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>' : '<span></span>'}
+      ${step > 0 ? `<div class="wel-dots" role="img" aria-label="Step ${step} of 3">${[1, 2, 3].map((i) => `<i class="${i <= step ? 'on' : ''}"></i>`).join('')}</div>` : '<span></span>'}
+      ${edit ? '<a class="wel-skip" href="#/manage/settings">Cancel</a>' : '<button class="wel-skip" data-act="wskip">Skip</button>'}</div>`;
+    let body = '';
+    if (step === 0) {
+      body = `<div class="wel-hero">
+        <div class="hero-stage" aria-hidden="true"><div class="hero-spin"><div class="face fr">${B.figure('front')}</div><div class="face bk">${B.figure('back')}</div></div><div class="hero-floor"></div></div>
+        <div class="eyebrow">Welcome to LastSet</div>
+        <h1 class="wel-title">Train every muscle.<br><span class="gold">Beat your last set.</span></h1>
+        <p class="muted wel-sub">Three quick questions, then pick a muscle on the body map and start your first workout.</p>
+        <button class="btn primary big wel-cta" data-act="wnext">Let’s go</button>
+      </div>`;
+    } else if (step === 1) {
+      const wv = d.kg === '' ? '' : d.wUnit === 'lb' ? Math.round(d.kg * KG_LB) : Math.round(d.kg * 10) / 10;
+      let hh;
+      if (d.hUnit === 'ft') {
+        let ft = '', inch = '';
+        if (d.cm !== '') { const t = d.cm / 2.54; ft = Math.floor(t / 12); inch = Math.round(t - ft * 12); if (inch === 12) { ft += 1; inch = 0; } }
+        hh = `<div class="wnum two"><input id="w-ft" inputmode="numeric" value="${ft}" placeholder="5" aria-label="Height, feet"><span>ft</span><input id="w-in" inputmode="numeric" value="${inch}" placeholder="9" aria-label="Height, inches"><span>in</span></div>`;
+      } else hh = `<div class="wnum"><button data-act="wstep" data-k="cm" data-d="-1" aria-label="Shorter">−</button><input id="w-cm" inputmode="numeric" value="${d.cm === '' ? '' : Math.round(d.cm)}" placeholder="175" aria-label="Height in centimetres"><button data-act="wstep" data-k="cm" data-d="1" aria-label="Taller">+</button></div>`;
+      const seg = (k, opts, cur) => `<div class="seg mini" data-unit="${k}">${opts.map((o) => `<button data-act="wunit" data-v="${o}" class="${cur === o ? 'on' : ''}" aria-pressed="${cur === o}">${o}</button>`).join('')}</div>`;
+      body = `<h1 class="wel-h">About you</h1><p class="muted wel-sub">This tailors your starting plan. Only you can see it.</p>
+        <label class="wfield"><span>Name</span><input id="w-name" autocomplete="given-name" maxlength="40" value="${esc(d.name)}" placeholder="Your first name"></label>
+        <div class="wfield"><span>Age</span><div class="wnum"><button data-act="wstep" data-k="age" data-d="-1" aria-label="Younger">−</button><input id="w-age" inputmode="numeric" value="${esc(d.age)}" placeholder="25" aria-label="Age in years"><button data-act="wstep" data-k="age" data-d="1" aria-label="Older">+</button></div></div>
+        <div class="wfield"><span class="wf-row">Body weight ${seg('w', ['kg', 'lb'], d.wUnit)}</span><div class="wnum"><button data-act="wstep" data-k="w" data-d="-1" aria-label="Less">−</button><input id="w-w" inputmode="decimal" value="${wv}" placeholder="${d.wUnit === 'lb' ? '160' : '72'}" aria-label="Body weight in ${d.wUnit}"><button data-act="wstep" data-k="w" data-d="1" aria-label="More">+</button></div></div>
+        <div class="wfield"><span class="wf-row">Height ${seg('h', ['cm', 'ft'], d.hUnit)}</span>${hh}</div>
+        <p class="wmsg" id="w-msg" role="alert"></p>
+        <button class="btn primary big wel-cta" data-act="wnext">Continue</button>`;
+    } else if (step === 2) {
+      body = `<h1 class="wel-h">Your body type</h1><p class="muted wel-sub">Pick the one closest to you. It sets your starting reps and rest.</p>
+        <div class="bt-stage"><div class="bt-big" id="bt-big"></div><div class="bt-name" id="bt-name">${d.type ? esc(T[d.type].name) : 'Which one are you?'}</div></div>
+        <div class="bt-cards" role="radiogroup" aria-label="Body type">${keys.map((k) => `<button class="bt-card ${d.type === k ? 'on' : ''}" role="radio" aria-checked="${d.type === k}" data-act="wtype" data-k="${k}"><span class="bt-fig">${B.typeFigure(T[k].shape)}</span><b>${T[k].name}</b><small>${esc(T[k].short)}</small></button>`).join('')}</div>
+        <div class="bt-info" id="bt-info"></div>
+        <button class="btn primary big wel-cta" data-act="wnext" id="bt-next" ${d.type ? '' : 'disabled'}>${edit ? 'Save' : 'Continue'}</button>`;
+    } else {
+      body = `<h1 class="wel-h">${d.name ? esc(d.name) + ', how' : 'How'} do you want to start?</h1><p class="muted wel-sub">You can do both later.</p>
+        <div class="choices">
+          <button class="choice" data-act="wfresh"><span class="ch-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2.3"/><path d="M6 8.5h12M12 8.5v6M12 14.5l-3 7M12 14.5l3 7M6 8.5l-2 5M18 8.5l2 5"/></svg></span><span><b>Start fresh</b><small>Pick a muscle on the body map and get the right exercises for it.</small></span></button>
+          <button class="choice" data-act="wnotes"><span class="ch-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg></span><span><b>I have workout notes</b><small>Import them from Google Keep and your old weights come across.</small></span></button>
+        </div>`;
+    }
+    app.innerHTML = `<div class="wel step-${step}">${top}<div class="wel-step ${dir}">${body}</div></div>`;
+
+    // step 2: the big figure morphs between the three types until you pick one, then into your pick
+    let cur = Object.assign({}, (T[d.type] || T.ecto).shape), anim = 0;
+    const big = $('#bt-big');
+    const paint = (s) => { if (big) big.innerHTML = B.typeFigure(s, { cls: 'big' }); };
+    const morphTo = (k, ms) => {
+      const from = cur, to = T[k].shape, t0 = performance.now(), my = ++anim;
+      if (calm()) { cur = Object.assign({}, to); paint(cur); return; }
+      const f = (t) => {
+        if (my !== anim || !big || !big.isConnected) return;
+        const x = Math.min(1, (t - t0) / ms);
+        cur = B.mixShape(from, to, easeIO(x)); paint(cur);
+        if (x < 1) requestAnimationFrame(f);
+      };
+      requestAnimationFrame(f);
+    };
+    const showInfo = (k) => {
+      const box = $('#bt-info'); if (!box) return;
+      if (!k) { box.innerHTML = '<p class="small muted bt-hint">Not sure? Most people are a mix of two, so pick the closest. You can change it later in Manage.</p>'; return; }
+      const t = T[k], p = t.plan;
+      box.innerHTML = `<div class="bt-plan"><ul class="bt-traits">${t.traits.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+        <div class="eyebrow">Your starting plan</div>
+        <div class="bt-stats"><div><b>${p.sets}</b><span>sets</span></div><div><b>${p.reps}</b><span>reps</span></div><div><b>${p.rest}</b><span>rest</span></div></div>
+        <p class="small muted" style="margin:10px 0 0">${esc(p.days)} · ${esc(p.cardio)}. ${esc(p.food)}. Once you log sets, your own numbers take over.</p></div>`;
+    };
+    if (step === 2) {
+      paint(cur); showInfo(d.type);
+      if (!d.type && !calm()) {
+        let i = 0;
+        const peek = () => $$('.bt-card').forEach((c, j) => c.classList.toggle('peek', j === i));
+        peek();
+        const loop = setInterval(() => {
+          if (!big.isConnected || d.type) { clearInterval(loop); $$('.bt-card').forEach((c) => c.classList.remove('peek')); return; }
+          i = (i + 1) % 3; morphTo(keys[i], 900); peek();
+          const nm = $('#bt-name'); if (nm) nm.textContent = T[keys[i]].name + '?';
+        }, 1800);
+      }
+    }
+
+    const readAbout = () => {
+      if (!$('#w-name')) return;
+      d.name = $('#w-name').value;
+      const a = parseInt($('#w-age').value, 10); d.age = isNaN(a) ? '' : a;
+      const w = parseFloat(String($('#w-w').value).replace(',', '.'));
+      d.kg = isNaN(w) ? '' : Math.round((d.wUnit === 'lb' ? w / KG_LB : w) * 10) / 10;
+      if (d.hUnit === 'ft') {
+        const ft = parseInt($('#w-ft').value, 10), inch = parseInt($('#w-in').value, 10) || 0;
+        d.cm = isNaN(ft) ? '' : Math.round((ft * 12 + inch) * 2.54);
+      } else { const c = parseInt($('#w-cm').value, 10); d.cm = isNaN(c) ? '' : c; }
+    };
+    app.oninput = () => { if (step === 1) { readAbout(); keepDraft(); const m = $('#w-msg'); if (m) m.textContent = ''; } };
+    app.onclick = async (e) => {
+      const b = e.target.closest('[data-act]'); if (!b) return;
+      const act = b.dataset.act;
+      if (act === 'wback') go(step - 1);
+      else if (act === 'wskip') {
+        S.prefs.profile = Object.assign({}, profile() || {}, { done: Date.now(), skipped: true });
+        await C.savePrefs(); dropDraft(); location.hash = '#/today';
+      } else if (act === 'wunit') {
+        readAbout();
+        const k = b.closest('[data-unit]').dataset.unit;
+        if (k === 'w') d.wUnit = b.dataset.v; else d.hUnit = b.dataset.v;
+        keepDraft();
+        renderWelcome(step, edit, true);
+      } else if (act === 'wstep') {
+        readAbout();
+        const k = b.dataset.k, dd = +b.dataset.d;
+        if (k === 'age') d.age = Math.max(13, Math.min(100, (d.age === '' ? 25 : +d.age) + dd));
+        else if (k === 'cm') d.cm = Math.max(120, Math.min(230, (d.cm === '' ? 170 : +d.cm) + dd));
+        else {
+          const cur2 = d.kg === '' ? (d.wUnit === 'lb' ? 160 : 72) : d.wUnit === 'lb' ? Math.round(d.kg * KG_LB) : Math.round(d.kg);
+          const nv = Math.max(d.wUnit === 'lb' ? 66 : 30, Math.min(d.wUnit === 'lb' ? 660 : 300, cur2 + dd));
+          d.kg = Math.round((d.wUnit === 'lb' ? nv / KG_LB : nv) * 10) / 10;
+        }
+        const inp = { age: '#w-age', cm: '#w-cm', w: '#w-w' }[k];
+        keepDraft();
+        $(inp).value = k === 'age' ? d.age : k === 'cm' ? d.cm : d.wUnit === 'lb' ? Math.round(d.kg * KG_LB) : Math.round(d.kg * 10) / 10;
+      } else if (act === 'wtype') {
+        d.type = b.dataset.k; keepDraft();
+        $$('.bt-card').forEach((c) => { const on = c.dataset.k === d.type; c.classList.toggle('on', on); c.classList.remove('peek'); c.setAttribute('aria-checked', on); });
+        morphTo(d.type, 650);
+        const nm = $('#bt-name'); if (nm) { nm.textContent = T[d.type].name; nm.classList.remove('pop'); void nm.offsetWidth; nm.classList.add('pop'); }
+        showInfo(d.type);
+        $('#bt-next').disabled = false;
+      } else if (act === 'wnext') {
+        if (step === 1) {
+          readAbout();
+          const msg = !d.name.trim() ? 'Add your name.' : !(d.age >= 13 && d.age <= 100) ? 'Age must be between 13 and 100.'
+            : !(d.kg >= 30 && d.kg <= 300) ? 'Check your body weight.' : !(d.cm >= 120 && d.cm <= 230) ? 'Check your height.' : '';
+          if (msg) { $('#w-msg').textContent = msg; return; }
+        }
+        if (step === 2 && edit) { await saveProfile(); toast('Profile saved'); location.hash = '#/manage/settings'; return; }
+        go(step + 1);
+      } else if (act === 'wfresh') { await saveProfile(); location.hash = '#/body?first=1'; }
+      else if (act === 'wnotes') { await saveProfile(); location.hash = '#/manage/data'; }
+    };
+  }
+
+  /* body map: tap a muscle, zoom into it, pick exercises for today */
+  function bodyPage(query) {
+    const qs = new URLSearchParams(query || '');
+    return { custom() { renderBody(qs.get('view') === 'back' ? 'back' : 'front', qs.get('first') === '1'); } };
+  }
+  function renderBody(view, first) {
+    loadPlan();
+    const FULL = [0, 0, 200, 460];
+    let sel = null;
+    const inPlanKeys = () => new Set(plan.items.map((i) => C.keyOf(i.name)));
+    const pickedSet = () => { const have = inPlanKeys(); return new Set(Object.keys(B.MUSCLES).filter((m) => B.MUSCLES[m].ex.some(([n]) => have.has(C.keyOf(n))))); };
+    const groups = ['Chest', 'Back', 'Shoulders', 'Arms', 'Legs', 'Abs', 'Neck'];
+    const tp = typePlan(), p = profile();
+    app.innerHTML = `<div class="bm">
+      <div class="bm-head"><div><div class="eyebrow">${first && p && p.name ? 'Hi ' + esc(p.name) + ' · body map' : 'Body map'}</div><h1>Pick a muscle</h1></div>
+        <div class="seg" id="bm-view" role="group" aria-label="Side">${['front', 'back'].map((v) => `<button data-v="${v}" class="${view === v ? 'on' : ''}" aria-pressed="${view === v}">${v === 'front' ? 'Front' : 'Back'}</button>`).join('')}</div></div>
+      <div class="bm-stage" id="bm-stage"><div class="bm-flip" id="bm-flip">${B.figure(view, { done: pickedSet() })}</div>
+        <div class="bm-tip" id="bm-tip" aria-live="polite">${first ? 'Tap any muscle to see exercises for it' : 'Tap a muscle'}</div></div>
+      <div class="bm-panel" id="bm-panel" hidden></div>
+      <div class="card bm-list" id="bm-list"><h2>All muscles</h2>${groups.map((g) => `<div class="bm-grp"><span class="bm-gl">${g}</span><div class="chips">${Object.keys(B.MUSCLES).filter((m) => B.MUSCLES[m].group === g).map((m) => `<button class="pchip" data-pick="${m}">${esc(B.MUSCLES[m].label)}</button>`).join('')}</div></div>`).join('')}
+        <div class="bm-grp"><span class="bm-gl">Cardio</span><div class="chips"><button class="pchip" data-pick="cardio">Cardio</button></div></div></div>
+      ${tp ? `<p class="small muted bm-plan">${esc(tp.name)} plan: ${tp.plan.sets} sets of ${tp.plan.reps} reps, ${tp.plan.rest} rest.</p>` : ''}
+      <div class="bm-go" id="bm-go"></div>
+    </div>`;
+    const stage = $('#bm-stage'), flip = $('#bm-flip'), panel = $('#bm-panel'), tip = $('#bm-tip');
+    const svg = () => flip.querySelector('svg');
+    const paintGo = () => {
+      const n = plan.items.length, el = $('#bm-go');
+      el.innerHTML = n ? `<a class="btn primary big" href="#/today">Go to today · ${n} exercise${n === 1 ? '' : 's'}</a>` : '';
+      el.classList.toggle('on', n > 0 && panel.hidden); // hidden while a muscle's list (with its own Add button) is open
+      $('.bm').classList.toggle('has-go', n > 0);
+    };
+    paintGo();
+    const viewBoxTo = (to, ms) => new Promise((res) => {
+      const s = svg(); if (!s) return res();
+      const from = s.getAttribute('viewBox').split(/\s+/).map(Number);
+      if (calm()) { s.setAttribute('viewBox', to.join(' ')); return res(); }
+      const t0 = performance.now();
+      let fin = false;
+      const done = () => { if (fin) return; fin = true; s.setAttribute('viewBox', to.join(' ')); res(); };
+      const f = (t) => {
+        if (fin) return;
+        const x = Math.min(1, (t - t0) / ms), e = easeIO(x);
+        s.setAttribute('viewBox', from.map((v, i) => (v + (to[i] - v) * e).toFixed(2)).join(' '));
+        if (x < 1 && s.isConnected) requestAnimationFrame(f); else done();
+      };
+      requestAnimationFrame(f);
+      setTimeout(done, ms + 150); // finishes even if the browser skips animation frames (app in the background)
+    });
+    const cropFor = (m) => {
+      const g = svg().querySelector(`[data-m="${m}"]`); if (!g) return FULL;
+      const bb = g.getBBox(), aspect = 1.35;
+      let w = Math.max(bb.width * 1.5, 70), h = Math.max(bb.height * 1.5, 60);
+      if (w / h < aspect) w = h * aspect; else h = w / aspect;
+      return [bb.x + bb.width / 2 - w / 2, bb.y + bb.height / 2 - h / 2, w, h];
+    };
+    const setView = async (v) => {
+      if (v === view) return;
+      view = v;
+      $$('#bm-view button').forEach((b) => { b.classList.toggle('on', b.dataset.v === v); b.setAttribute('aria-pressed', b.dataset.v === v); });
+      if (!calm()) { flip.classList.add('turn-out'); await new Promise((r) => setTimeout(r, 180)); }
+      flip.innerHTML = B.figure(v, { done: pickedSet(), sel });
+      flip.classList.remove('turn-out'); flip.classList.add('turn-in');
+      setTimeout(() => flip.classList.remove('turn-in'), 260);
+    };
+    const lastLine = (name) => {
+      const lp = C.lastPerformance(C.keyOf(name), plan.date);
+      if (!lp) return 'new';
+      const work = lp.ex.sets.filter((s) => !s.warm);
+      const top = (work.length ? work : lp.ex.sets).reduce((a, s) => (!a || (s.w || 0) > (a.w || 0) ? s : a), null);
+      return top ? (wStr(top) || '') + (top.r ? ' × ' + top.r : '') : fmtDate(lp.date, false);
+    };
+    const openPanel = (m) => {
+      const isCardio = m === 'cardio';
+      const info = isCardio ? { label: 'Cardio', sci: 'Heart and lungs', group: 'Cardio', ex: C.LIBRARY.Cardio } : B.MUSCLES[m];
+      const have = inPlanKeys();
+      const names = info.ex.map(([n]) => n);
+      const lib = new Set(names.map((n) => C.keyOf(n)));
+      const own = C.groupsSorted().filter((g) => C.muscleOf(g.name) === info.group && !lib.has(g.key)).slice(0, 4).map((g) => g.name);
+      let pre = 0;
+      const row = (n) => {
+        const k = C.keyOf(n), on = have.has(k), chk = !on && pre < 3 && !isCardio ? (pre++, true) : false;
+        return `<label class="bm-ex ${on ? 'is-in' : ''}"><input type="checkbox" data-n="${esc(n)}" ${on ? 'checked disabled' : chk ? 'checked' : ''}><span class="bm-box" aria-hidden="true">✓</span><span class="nm">${esc(n)}</span><span class="lw">${on ? 'in today' : esc(lastLine(n))}</span></label>`;
+      };
+      panel.innerHTML = `<div class="bm-ph"><button class="icon-btn" data-act="bmback" aria-label="Back to the body map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+          <div><div class="eyebrow">${esc(info.group)}</div><h2>${esc(info.label)}</h2><div class="small muted">${esc(info.sci)}</div></div></div>
+        <div class="bm-exs">${names.map(row).join('')}${own.length ? `<div class="bm-sub">From your log</div>${own.map(row).join('')}` : ''}</div>
+        <button class="btn primary big" data-act="bmadd" id="bm-add"></button>`;
+      panel.hidden = false;
+      panel.classList.remove('show'); void panel.offsetWidth; panel.classList.add('show');
+      $('#bm-list').hidden = true;
+      paintAdd(); paintGo();
+    };
+    const paintAdd = () => {
+      const n = $$('#bm-panel input[type=checkbox]:checked:not(:disabled)').length, b = $('#bm-add'); if (!b) return;
+      b.textContent = n ? `Add ${n} to today` : 'Pick exercises above'; b.disabled = !n;
+    };
+    const select = async (m) => {
+      if (m === 'cardio') { sel = null; tip.textContent = 'Cardio'; openPanel('cardio'); panel.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' }); return; }
+      const views = B.VIEWS;
+      if (!views[view].includes(m)) await setView(view === 'front' ? 'back' : 'front');
+      sel = m;
+      $$('#bm-flip .m').forEach((g) => g.classList.toggle('sel', g.dataset.m === m));
+      tip.innerHTML = `<b>${esc(B.MUSCLES[m].label)}</b> · ${esc(B.MUSCLES[m].sci)}`;
+      stage.classList.add('zoomed');
+      await viewBoxTo(cropFor(m), 520);
+      openPanel(m);
+      window.scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' }); // the zoomed muscle stays in view above its exercises
+    };
+    const back = async () => {
+      sel = null;
+      panel.hidden = true; $('#bm-list').hidden = false; paintGo();
+      $$('#bm-flip .m').forEach((g) => g.classList.remove('sel'));
+      stage.classList.remove('zoomed');
+      tip.textContent = 'Tap a muscle';
+      await viewBoxTo(FULL, 420);
+    };
+    app.onclick = async (e) => {
+      const vb = e.target.closest('#bm-view button'); if (vb) { if (sel) await back(); setView(vb.dataset.v); return; }
+      const g = e.target.closest('#bm-flip .m'); if (g) { if (sel === g.dataset.m) return; if (sel) { await back(); } select(g.dataset.m); return; }
+      const pk = e.target.closest('[data-pick]'); if (pk) { window.scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' }); select(pk.dataset.pick); return; }
+      const b = e.target.closest('[data-act]'); if (!b) return;
+      if (b.dataset.act === 'bmback') { await back(); window.scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' }); }
+      else if (b.dataset.act === 'bmadd') {
+        const m = sel, grp = m ? B.MUSCLES[m].group : 'Cardio';
+        const chosen = $$('#bm-panel input[type=checkbox]:checked:not(:disabled)').map((x) => x.dataset.n);
+        const have = inPlanKeys();
+        chosen.forEach((n) => { if (!have.has(C.keyOf(n))) { plan.items.push(buildItem(n, plan.date, grp)); have.add(C.keyOf(n)); } });
+        if (!plan.muscles.includes(grp)) plan.muscles.push(grp);
+        savePlan();
+        toast(`Added ${chosen.length} to today`, { label: 'Open', run: () => { location.hash = '#/today'; } });
+        await back();
+        $$('#bm-flip .m').forEach((x) => { x.classList.toggle('picked', pickedSet().has(x.dataset.m)); });
+        paintGo();
+        window.scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' });
+      }
+    };
+    app.onchange = (e) => { if (e.target.closest('#bm-panel')) paintAdd(); };
+    app.onkeydown = (e) => { const g = e.target.closest && e.target.closest('#bm-flip .m'); if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); g.dispatchEvent(new MouseEvent('click', { bubbles: true })); } };
+  }
+
   /* ---------- router ---------- */
   let current = null;
   function route() {
     const raw = location.hash.replace(/^#\/?/, '');
     const [pathStr, query] = raw.split('?');
     const [path, a] = pathStr.split('/');
-    $$('#tabs a, #bottom a').forEach((x) => x.classList.toggle('on', x.dataset.r === ({ '': 'today', exercise: 'exercises', day: 'log', add: 'today' }[path] || path)));
+    $$('#tabs a, #bottom a').forEach((x) => x.classList.toggle('on', x.dataset.r === ({ '': 'today', exercise: 'exercises', day: 'log', add: 'today', body: 'today' }[path] || path)));
+    if ((!path || path === 'today') && needsWelcome()) { location.replace('#/welcome'); return; }
+    document.body.classList.toggle('onboarding', path === 'welcome');
     let v;
     showTray(false);
     try {
       if (!path || path === 'today') v = todayPage(query);
+      else if (path === 'welcome') v = welcomePage(a, query);
+      else if (path === 'body') v = bodyPage(query);
       else if (path === 'home') v = home();
       else if (path === 'exercises') v = exercises();
       else if (path === 'exercise') v = exercisePage(a);
@@ -953,7 +1301,7 @@
       console.error(err);
       v = { html: `<div class="empty"><h2>Something went wrong</h2><p class="muted">${esc(err.message)}</p><a class="btn" href="#/">Home</a></div>` };
     }
-    app.onclick = app.oninput = app.onchange = null;
+    app.onclick = app.oninput = app.onchange = app.onkeydown = null;
     app.classList.toggle('today-main', !path || path === 'today' || path === 'add');
     if (v.custom) v.custom(); else { app.innerHTML = v.html; if (v.mount) v.mount(); }
     // gentle page-in animation on navigation only (not on every tap inside a page)
@@ -991,7 +1339,8 @@
     refresh() {
       paintPill();
       const p = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0];
-      if (!['', 'today', 'add', 'manage'].includes(p) && $('#modal').hidden) route();
+      if (['', 'today'].includes(p) && needsWelcome()) { route(); return; } // first sync found nothing: new account
+      if (!['', 'today', 'add', 'manage', 'welcome', 'body'].includes(p) && $('#modal').hidden) route();
     },
   };
 
@@ -1043,6 +1392,7 @@
     }
     try {
       await C.load(cloudOn ? window.Cloud.dbName() : undefined);
+      C.addLibrary(B.library());
       applyTheme();
       try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { /* ignore */ }
       window.addEventListener('hashchange', route);

@@ -6,6 +6,10 @@ Live app: **https://lastset.pages.dev** (works on any phone; add it to your home
 
 ## What it does
 
+**First launch**
+- A short welcome for new accounts: name, age, weight and height, then body type (ectomorph, mesomorph or endomorph, each shown as a figure). The body type sets a starting plan of sets, reps and rest.
+- **Body map:** a muscle mannequin, front and back, with 26 muscles you can tap, from chest and lats to serratus, rotator cuff, erectors and tibialis. Tap one and it zooms in and lists exercises for it; add them to today in one tap. It is also on the Today screen for everyone.
+
 **Today screen**
 - **Up next:** predicts today's workout from your own history. It learns the order you rotate through your day types (for example Legs → Back → Shoulders + Chest → Arms → Neck + Abs) and spots A/B versions of the same day, so it suggests the version you didn't do last time. One tap loads it; "Other version" swaps it.
 - Every exercise comes pre-filled with the weights and reps from last time. Use − / + to add weight, or "+2.5 all" for every set at once.
@@ -104,7 +108,8 @@ Any static host works. On Cloudflare Pages: framework *None*, no build command, 
 | File | What it does |
 | --- | --- |
 | `index.html` | App shell: top bar, bottom navigation, rest timer tray |
-| `app.js` | Screens: Today, Progress, Exercises, Log, Manage, sign-in |
+| `app.js` | Screens: welcome, body map, Today, Progress, Exercises, Log, Manage, sign-in |
+| `body.js` | Muscle-map mannequin, body-type figures, starter exercises for every muscle |
 | `core.js` | Storage and sync merge, exercise grouping, progress stats, muscle groups, workout prediction, soreness, charts |
 | `parser.js` | Reads free-form workout notes (many formats) into structured workouts |
 | `cloud.js` | Google sign-in through Supabase, automatic backup and sync |

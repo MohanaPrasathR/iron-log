@@ -23,7 +23,7 @@ const body = rd('index.html').match(/<body>([\s\S]*?)<script src="parser.js">/)[
   .replace('<script src="intro.js"></script>', () => `<script>${esc(rd('intro.js'))}</script>`);
 // single-file pages never include config.js, so they stay local-only (no sign-in, nothing sent anywhere)
 function singleFile(withData) {
-  const scripts = [rd('parser.js'), ...(withData && has('data/seed.js') ? [rd('data/seed.js')] : []), rd('core.js'), rd('cloud.js'), rd('app.js')];
+  const scripts = [rd('parser.js'), ...(withData && has('data/seed.js') ? [rd('data/seed.js')] : []), rd('core.js'), rd('body.js'), rd('cloud.js'), rd('app.js')];
   return `<title>LastSet</title>\n<style>${css}</style>\n${body}${scripts.map((s) => `<script>${esc(s)}</script>\n`).join('')}`;
 }
 if (has('data/seed.js')) fs.writeFileSync(path.join(out, 'lastset-personal.html'), singleFile(true));
@@ -31,7 +31,7 @@ fs.writeFileSync(path.join(out, 'lastset-public.html'), singleFile(false));
 
 const site = path.join(out, 'public-site');
 fs.mkdirSync(site);
-for (const f of ['styles.css', 'app.js', 'core.js', 'cloud.js', 'config.js', 'parser.js', 'privacy.html', 'icon.svg', 'manifest.webmanifest', 'index.html', 'intro.js', 'sw.js', '_headers']) fs.copyFileSync(path.join(root, f), path.join(site, f));
+for (const f of ['styles.css', 'app.js', 'core.js', 'body.js', 'cloud.js', 'config.js', 'parser.js', 'privacy.html', 'icon.svg', 'manifest.webmanifest', 'index.html', 'intro.js', 'sw.js', '_headers']) fs.copyFileSync(path.join(root, f), path.join(site, f));
 
 try {
   execFileSync('powershell', ['-NoProfile', '-Command', `Compress-Archive -Path '${site}\*' -DestinationPath '${path.join(out, 'lastset-site.zip')}' -Force`]);
