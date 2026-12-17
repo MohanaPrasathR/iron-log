@@ -7,14 +7,16 @@ Live app: **https://lastset.pages.dev** (works on any phone; add it to your home
 ## What it does
 
 **First launch**
-- A short welcome for new accounts: name, age, weight and height, then body type (ectomorph, mesomorph or endomorph, each shown as a figure). The body type sets a starting plan of sets, reps and rest.
-- **Body map:** a muscle mannequin, front and back, with 26 muscles you can tap, from chest and lats to serratus, rotator cuff, erectors and tibialis. Tap one and it zooms in and lists exercises for it; add them to today in one tap. It is also on the Today screen for everyone.
+- A short welcome for new accounts: name, age, weight and height; gym experience (beginner 0–1 year, intermediate 2–5 years, advanced 5+ years), days a week and time per workout; then body type (ectomorph, mesomorph or endomorph, each shown as a figure).
+- From those answers it builds a **weekly plan** (full body, upper/lower, push/pull/legs or a body-part split), with the right number of exercises for the time you have, and sets, reps and rest for your level and build. Today shows the next day of the plan until your own history takes over.
+- **Tap a muscle group on the body** (front and back) to start a workout: Chest, Back, Shoulders, Arms, Legs or Abs. The exercises appear and the screen glides down to them.
+- **Muscle guide** (Manage → Settings): 26 individual muscles, from serratus and rotator cuff to erectors and tibialis, each with exercises.
 
 **Today screen**
 - **Up next:** predicts today's workout from your own history. It learns the order you rotate through your day types (for example Legs → Back → Shoulders + Chest → Arms → Neck + Abs) and spots A/B versions of the same day, so it suggests the version you didn't do last time. One tap loads it; "Other version" swaps it.
 - Every exercise comes pre-filled with the weights and reps from last time. Use − / + to add weight, or "+2.5 all" for every set at once.
 - Tick each set, or **Tick all sets** for the whole exercise. A finished exercise folds into a one-line summary.
-- **Rest stopwatch** at the bottom of the screen: one tap starts it, it also starts when you tick a set, and it keeps time through a locked screen or a reload.
+- **Rest stopwatch**: appears once you tick your first set (it starts then), and keeps time through a locked screen or a reload.
 - Straps and wrist wraps on each set, carried over from the same set last time.
 - Next-day **soreness check-in** (feeling it the next day means the session did its job).
 

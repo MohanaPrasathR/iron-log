@@ -1,4 +1,4 @@
-const CACHE = 'lastset-v14';
+const CACHE = 'lastset-v15';
 const FILES = ['./', 'index.html', 'intro.js','styles.css', 'app.js', 'core.js', 'body.js', 'cloud.js', 'config.js', 'privacy.html', 'parser.js', 'icon.svg', 'manifest.webmanifest'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {

@@ -51,7 +51,7 @@
 
   /* ---------- HOME ---------- */
   function home() {
-    if (!S.sessions.length) return { html: `<div class="empty"><h1>No workouts yet</h1><p>Add your first workout or import your Google Keep notes.</p><a class="btn primary" href="#/today">Start a workout</a> <a class="btn" href="#/manage/data">Import</a></div>` };
+    if (!S.sessions.length) return { html: `<div class="empty"><h1>No workouts yet</h1><p>Your progress shows up here after your first workout.</p><a class="btn primary" href="#/today">Start a workout</a></div>` };
     const d = C.dashboard();
     const last = d.sessions[d.sessions.length - 1];
     const days30 = d.sessions.filter((s) => C.daysBetween(s.date, d.today) <= 30).length;
@@ -345,9 +345,9 @@
     $('#rb-toggle').setAttribute('aria-pressed', String(SW.run));
   }
   function swLoop() { clearInterval(swTick); swTick = SW.run ? setInterval(paintRest, 250) : null; paintRest(); }
-  function swStart(fresh) { if (fresh || !SW.run) { SW.acc = fresh ? 0 : swMs(); SW.t0 = Date.now(); } SW.run = true; swSave(); swLoop(); }
-  function swPause() { SW.acc = swMs(); SW.run = false; swSave(); swLoop(); }
-  function swReset() { SW.acc = 0; SW.t0 = Date.now(); SW.run = false; swSave(); swLoop(); }
+  function swStart(fresh) { if (fresh || !SW.run) { SW.acc = fresh ? 0 : swMs(); SW.t0 = Date.now(); } SW.run = true; swSave(); swLoop(); showTray(trayOn); }
+  function swPause() { SW.acc = swMs(); SW.run = false; swSave(); swLoop(); showTray(trayOn); }
+  function swReset() { SW.acc = 0; SW.t0 = Date.now(); SW.run = false; swSave(); swLoop(); showTray(trayOn); }
   const autoRest = () => S.prefs.autoRest !== false;
   function initRestBar() {
     const t = $('#rb-toggle'), r = $('#rb-reset'); if (!t) return;
@@ -356,12 +356,18 @@
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') swLoop(); });
     swLoop();
   }
-  /* the bottom tray (rest bar + finish button) shows on Today, and anywhere while the timer runs */
+  /* the rest stopwatch only appears on the workout screen once you start a set (tick one), never before
+     and on no other screen (it keeps timing in the background). The tray holds it and the Save button. */
+  let trayOn = false;
+  const setsStarted = () => !!(plan && plan.items.some((i) => (i.cardio ? i.done : i.sets.some((x) => x.done))));
   function showTray(on) {
-    const tray = $('#tray'); if (!tray) return;
-    const vis = on || SW.run;
+    trayOn = on;
+    const tray = $('#tray'), bar = $('#restbar'), f = $('#tray-finish'); if (!tray) return;
+    if (!on && f) f.hidden = true;
+    const rest = on && (SW.run || swMs() > 0 || setsStarted());
+    if (bar) bar.hidden = !rest;
+    const vis = rest || !!(on && f && !f.hidden);
     tray.hidden = !vis; document.body.classList.toggle('has-tray', vis);
-    if (!on) { const f = $('#tray-finish'); if (f) f.hidden = true; }
   }
 
 /* ---------- soreness check-in (next day) ---------- */
@@ -427,8 +433,8 @@
       if (tg) it.target = { w: tg.w, r: tg.r, lastW: tg.last.w, rHi: tg.rHi, kind: tg.kind, why: tg.why, plateau: tg.plateau, perMonth: tg.trend ? r2(tg.trend.perMonth) : null };
     }
     if (!it.sets.length) it.sets = [0, 1, 2].map(blankSet);
-    const tp = typePlan();
-    if (!lp && tp) it.hint = `New exercise: start light. Aim for ${tp.plan.sets} sets of ${tp.plan.reps} reps with ${tp.plan.rest} rest.`;
+    const tp = typePlan(), wp = myPlan();
+    if (!lp && tp) it.hint = `New exercise: start light. Aim for ${wp ? wp.sets : tp.plan.sets} sets of ${tp.plan.reps} reps with ${tp.plan.rest} rest.`;
     return it;
   }
 
@@ -457,6 +463,8 @@
     if (query) { savePlan(); try { history.replaceState(null, '', '#/today'); } catch (e) { /* ignore */ } }
     let finishing = false;
     let predSel = null; // { id, alt } when you pick another day type or version on the Up next card
+    let planSel = null; // a day of your weekly plan picked instead of the suggested one
+    let pickOpen = false, jumpTo = null, justPicked = null; // mannequin picker: open while choosing; then jump to the new exercises
     const agoDays = (d) => { const n = C.daysBetween(d, C.todayISO()); return n <= 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago'; };
     const lastShort = (name) => {
       const lp = C.lastPerformance(C.keyOf(name), plan.date);
@@ -517,7 +525,20 @@
       const nextCard = (() => {
         if (plan.items.length || (sess && sess.exercises.length)) return '';
         const pr = C.predictDay(plan.date);
-        if (!pr) return '';
+        if (!pr) {
+          const wp = myPlan(); if (!wp) return '';
+          const nd = wp.days.length, pf = profile();
+          const doneSince = S.sessions.filter((x) => x.exercises.length && x.date >= (pf.start || '0000') && x.date < plan.date).length;
+          const due = wp.days[doneSince % nd], day = (planSel && wp.days.find((x) => x.n === planSel)) || due;
+          return `<section class="card next" aria-label="Today from your plan">
+            <div class="eyebrow">Your plan · day ${day.n} of ${nd}${day === due ? '' : ' (picked)'}</div>
+            <h2 class="next-title">${esc(day.name)}</h2>
+            <p class="small muted next-why">${esc(day.groups.join(' · '))}. ${wp.sets} sets of ${wp.reps} reps, ${wp.rest} rest.</p>
+            <ol class="next-list">${day.exercises.map((n) => `<li><span class="nm">${esc(n)}</span><span class="lw">${esc(lastShort(n))}</span></li>`).join('')}${day.cardio ? '<li><span class="nm">Cycling</span><span class="lw">cardio</span></li>' : ''}</ol>
+            <div class="next-actions"><button class="btn primary big" data-act="useplan" data-n="${day.n}">Start ${esc(day.name)}</button></div>
+            ${nd > 1 ? `<div class="next-others"><span class="small muted">Another day?</span><div class="chips">${wp.days.filter((x) => x.n !== day.n).map((x) => `<button class="pchip" data-act="planpick" data-n="${x.n}">Day ${x.n}<small>${esc(x.name)}</small></button>`).join('')}</div></div>` : ''}
+          </section>`;
+        }
         const all = [pr.pick, ...pr.others];
         const day = (predSel && all.find((x) => x.id === predSel.id)) || pr.pick;
         const useAlt = !!(predSel && predSel.id === day.id && predSel.alt && day.alt);
@@ -542,13 +563,7 @@
       app.innerHTML = `
         <div class="today-head"><div><div class="eyebrow">${plan.date === today ? 'Today' : 'Workout day'}</div><h1>${esc(dateTitle)}</h1></div><label class="date-pill" title="Change date"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span>Date</span><input type="date" id="t-date" value="${esc(plan.date)}" aria-label="Change date"></label></div>
         ${nextCard}
-        ${!hasWorkouts() ? (() => {
-          const tp = typePlan(), pf = profile();
-          return `<div class="card welcome" style="margin-bottom:12px"><h2>${pf && pf.name ? 'Welcome, ' + esc(pf.name) : 'Welcome to LastSet'}</h2>
-            ${tp ? `<div class="bt-stats sm"><div><b>${tp.plan.sets}</b><span>sets</span></div><div><b>${tp.plan.reps}</b><span>reps</span></div><div><b>${tp.plan.rest}</b><span>rest</span></div></div><p class="small muted" style="margin:8px 0 10px">Your ${esc(tp.name.toLowerCase())} starting plan. Pick a muscle, enter your weights and reps, tick each set, then save. Next time you will see what you lifted so you can add weight.</p>`
-              : '<p class="small" style="margin:0 0 10px">Pick what you are training below and your exercises appear. Enter your weights and reps, tick each set, then save. Next time the app shows what you lifted last time so you can add weight.</p>'}
-            <div class="actions-inline"><a class="btn sm primary" href="#/body">Open body map</a><a class="btn sm" href="#/manage/data">Import my old notes</a>${pf && pf.done && !pf.skipped ? '' : '<a class="btn sm" href="#/welcome/1">Set up my plan</a>'}</div></div>`;
-        })() : ''}
+        ${!hasWorkouts() && !myPlan() ? `<div class="card welcome" style="margin-bottom:12px"><h2>Welcome to LastSet</h2><p class="small" style="margin:0 0 10px">Tap a muscle group on the body below and your exercises appear. Enter your weights and reps, tick each set, then save. Next time the app shows what you lifted so you can add weight.</p><div class="actions-inline"><a class="btn sm primary" href="#/welcome/1">Build my weekly plan</a></div></div>` : ''}
         ${(() => {
           const pend = C.pendingSoreness();
           if (!pend) return '';
@@ -559,17 +574,31 @@
             ${pend.muscles.map((m) => soreRow(pend.session, m)).join('')}
             <div class="actions-inline" style="margin-top:6px"><button class="btn sm" data-act="soreskip" data-d="${esc(pend.session.date)}">Skip</button></div></div>`;
         })()}
-        <div class="card" style="margin-bottom:12px"><h2>${nextCard ? 'Or pick muscles yourself' : 'What are you training?'} <a class="small bm-link" href="#/body"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2.3"/><path d="M6 8.5h12M12 8.5v6M12 14.5l-3 7M12 14.5l3 7M6 8.5l-2 5M18 8.5l2 5"/></svg>Body map</a></h2>
-          <div class="mchips">${C.MUSCLES.map((m) => `<button class="mchip ${plan.muscles.includes(m) ? 'on' : ''}" data-act="muscle" data-m="${m}">${m}<small>${ago(m)}</small></button>`).join('')}</div>
-          ${!plan.muscles.length && sug && !nextCard ? `<p class="small muted" style="margin:10px 0 0">Suggested: <button class="btn sm" data-act="muscle" data-m="${sug}">${sug}</button> (${last[sug] ? 'last trained ' + ago(sug) : 'not trained yet'})</p>` : ''}</div>
+        ${(() => {
+          // tap a muscle group on the body to start; once exercises are in, it folds to one line
+          const on = new Set(plan.muscles), open = pickOpen || !plan.items.length;
+          if (!open) return `<div class="card pick folded" style="margin-bottom:12px"><div class="pick-row"><div><div class="eyebrow">Training</div><b>${esc(plan.muscles.join(' + ') || 'Your exercises')}</b></div><button class="btn sm" data-act="pickopen">+ Muscle</button></div></div>`;
+          return `<div class="card pick" style="margin-bottom:12px"><h2>${nextCard ? 'Or tap what you are training' : 'What are you training?'}${plan.items.length ? ' <button class="btn sm pick-done" data-act="pickclose">Done</button>' : ''}</h2>
+            <p class="small muted" style="margin:0 0 4px">Tap a muscle group on the body.</p>
+            <div class="mq">${['front', 'back'].map((v) => `<div class="mq-side">${B.figure(v, { groups: on, just: justPicked })}<span>${v === 'front' ? 'Front' : 'Back'}</span></div>`).join('')}</div>
+            <div class="mchips major">${B.MAJOR.map((m) => `<button class="mchip ${on.has(m) ? 'on' : ''}" data-act="muscle" data-m="${m}" aria-pressed="${on.has(m)}">${m}<small>${ago(m)}</small></button>`).join('')}</div>
+            <div class="mq-more small muted">Also: ${['Neck', 'Cardio'].map((m) => `<button class="linkbtn ${on.has(m) ? 'on' : ''}" data-act="muscle" data-m="${m}" aria-pressed="${on.has(m)}">${m}</button>`).join(' · ')}</div>
+            ${!plan.muscles.length && sug && !nextCard ? `<p class="small muted" style="margin:10px 0 0">Suggested: <button class="btn sm" data-act="muscle" data-m="${sug}">${sug}</button> (${last[sug] ? 'last trained ' + ago(sug) : 'not trained yet'})</p>` : ''}</div>`;
+        })()}
         ${logged}
-        ${items || (plan.muscles.length ? '' : '<div class="empty">Pick a muscle above and your exercises from last time appear here, with the weights you used.</div>')}
+        ${items || (plan.muscles.length ? '' : '<div class="empty">Tap a muscle group on the body above and your exercises appear here, with the weights you used last time.</div>')}
         ${sugEx.length ? `<div class="card" style="margin-bottom:12px"><h2>Also common for ${esc(plan.muscles.join(' + '))}</h2><div class="chips">${sugEx.map((g) => `<button class="btn sm" data-act="sugadd" data-n="${esc(g.name)}">+ ${esc(g.name)}</button>`).join('')}</div></div>` : ''}
         <div class="card"><div class="form-row" style="margin:0;align-items:end"><label class="field"><span>Add another exercise</span><input id="t-add" list="tex" placeholder="Type to search…" autocomplete="off"></label><button class="btn" data-act="addx" style="flex:none">Add</button></div></div>
         <datalist id="tex">${names.slice(0, 600).map((n) => `<option value="${esc(n)}">`).join('')}</datalist>`;
       const fb = $('#tray-finish'), fc = finishCount();
-      if (fb) { fb.hidden = !fc; fb.innerHTML = `Save<small>${fc} set${fc === 1 ? '' : 's'}</small>`; fb.setAttribute('aria-label', `Finish and save ${fc} ticked set${fc === 1 ? '' : 's'}`); fb.onclick = finish; }
+      if (fb) { fb.hidden = !fc; showTray(true); fb.innerHTML = `Save<small>${fc} set${fc === 1 ? '' : 's'}</small>`; fb.setAttribute('aria-label', `Finish and save ${fc} ticked set${fc === 1 ? '' : 's'}`); fb.onclick = finish; }
       wire();
+      justPicked = null;
+      if (jumpTo) {
+        const m = jumpTo; jumpTo = null;
+        const idx = plan.items.findIndex((i) => i.muscle === m), el = idx >= 0 && app.querySelector(`.item[data-i="${idx}"]`);
+        if (el) { el.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' }); el.classList.add('flash'); }
+      }
     };
 
     function addNames(muscle) {
@@ -604,6 +633,7 @@
       exs.forEach((e) => { const g = S.G.get(C.keyOf(e.name)); if (g && g.series.find((p) => p.date === plan.date && p.pr)) prs.push(g.name); });
       plan.items = plan.items.filter((it) => { if (it.cardio) return !it.done; it.sets = it.sets.filter((x) => !x.done); return it.sets.length > 0; });
       savePlan();
+      if (!plan.items.some((it) => (it.cardio ? it.done : it.sets.some((x) => x.done)))) swReset(); // workout saved: no rest to time
       toast(prs.length ? `Saved ★ new PR: ${[...new Set(prs)].slice(0, 3).join(', ')}` : `Saved ${exs.length} exercise${exs.length > 1 ? 's' : ''}`);
       render();
     }
@@ -628,6 +658,18 @@
           savePlan(); render(); window.scrollTo({ top: 0, behavior: 'smooth' });
           return;
         }
+        if (act === 'planpick') { planSel = +b.dataset.n; render(); return; }
+        if (act === 'pickopen') { pickOpen = true; render(); const pc = $('.card.pick'); if (pc) pc.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' }); return; }
+        if (act === 'pickclose') { pickOpen = false; render(); return; }
+        if (act === 'useplan') {
+          const wp = myPlan(), day = wp && wp.days.find((x) => x.n === +b.dataset.n); if (!day) return;
+          plan.muscles = day.groups.filter((m) => C.MUSCLES.includes(m));
+          plan.dayType = day.name;
+          [...day.exercises, ...(day.cardio ? ['Cycling'] : [])].forEach((n) => { if (!plan.items.some((i) => C.keyOf(i.name) === C.keyOf(n))) plan.items.push(buildItem(n, plan.date)); });
+          planSel = null; pickOpen = false;
+          savePlan(); render(); window.scrollTo({ top: 0, behavior: 'smooth' });
+          return;
+        }
         if (act === 'sore') { handleSore(b).then(render); return; }
         if (act === 'soreskip') { const ss = S.byDate.get(b.dataset.d); if (ss) { ss.soreSkipped = true; ss.edited = true; C.saveSessions().then(render); } return; }
         if (act === 'muscle') {
@@ -635,7 +677,7 @@
           if (plan.muscles.includes(m)) {
             plan.muscles = plan.muscles.filter((x) => x !== m);
             plan.items = plan.items.filter((i) => i.muscle !== m || i.done || i.sets.some((x) => x.done));
-          } else { plan.muscles.push(m); addNames(m); }
+          } else { plan.muscles.push(m); addNames(m); pickOpen = false; jumpTo = m; justPicked = m; }
         }
         else if (act === 'finish') { finish(); return; }
         else if (act === 'sugadd') { plan.items.push(buildItem(b.dataset.n, plan.date)); }
@@ -730,13 +772,13 @@
   function settingsTab(head) {
     const unit = S.prefs.defaultUnit || 'kg', theme = S.prefs.theme === 'light' ? 'light' : 'dark';
     const seg = (id, opts, cur) => `<div class="seg" id="${id}" role="group">${opts.map(([v, l]) => `<button data-v="${v}" class="${cur === v ? 'on' : ''}" aria-pressed="${cur === v}">${l}</button>`).join('')}</div>`;
-    const pf = profile(), tp = typePlan();
-    const facts = pf && !pf.skipped ? [pf.name ? esc(pf.name) : '', pf.age ? pf.age + ' years' : '', pf.kg ? fmtWeight(pf.kg, pf.wUnit) : '', pf.cm ? fmtHeight(pf.cm, pf.hUnit) : '', tp ? esc(tp.name) : ''].filter(Boolean) : [];
+    const pf = profile(), tp = typePlan(), wp = myPlan();
+    const facts = pf && !pf.skipped ? [pf.name ? esc(pf.name) : '', pf.age ? pf.age + ' years' : '', pf.kg ? fmtWeight(pf.kg, pf.wUnit) : '', pf.cm ? fmtHeight(pf.cm, pf.hUnit) : '', tp ? esc(tp.name) : '', wp ? esc(wp.level.name) : ''].filter(Boolean) : [];
     return {
       html: head + `
         <div class="card" style="margin-bottom:12px"><h2>Your profile</h2>
-          ${facts.length ? `<p class="small" style="margin:0 0 4px">${facts.join(' · ')}</p>${tp ? `<p class="small muted" style="margin:0 0 10px">Starting plan: ${tp.plan.sets} sets of ${tp.plan.reps} reps, ${tp.plan.rest} rest.</p>` : ''}` : '<p class="small muted" style="margin:0 0 10px">Add your age, weight, height and body type to get a starting plan.</p>'}
-          <div class="actions-inline"><a class="btn sm" href="#/welcome/1?edit=1">${facts.length ? 'Edit profile' : 'Set up profile'}</a><a class="btn sm" href="#/body">Body map</a></div></div>
+          ${facts.length ? `<p class="small" style="margin:0 0 4px">${facts.join(' · ')}</p>${wp ? `<p class="small muted" style="margin:0 0 10px">Plan: ${pf.days} days a week, ${esc((B.TIMES.find(([m]) => m === pf.minutes) || [0, ''])[1])} each (${esc([...new Set(wp.days.map((x) => x.name))].join(', '))}). ${wp.sets} sets of ${wp.reps} reps, ${wp.rest} rest.</p>` : tp ? `<p class="small muted" style="margin:0 0 10px">Starting plan: ${tp.plan.sets} sets of ${tp.plan.reps} reps, ${tp.plan.rest} rest.</p>` : ''}` : '<p class="small muted" style="margin:0 0 10px">Answer a few questions (experience, days a week, time, body type) to get a weekly plan.</p>'}
+          <div class="actions-inline"><a class="btn sm" href="#/welcome/1?edit=1">${facts.length ? 'Edit profile' : 'Set up profile'}</a><a class="btn sm" href="#/body">Muscle guide</a></div></div>
         <div class="card" style="margin-bottom:12px"><h2>Preferences</h2>
           <div class="form-row">
             <div class="field"><span>Weight unit for new exercises</span>${seg('set-unit', [['kg', 'kg'], ['lb', 'lb']], unit)}</div>
@@ -953,6 +995,7 @@
   // a new account sees the welcome steps once; with cloud backup, only after the first sync shows there is nothing to bring back
   const needsWelcome = () => !(profile() && profile().done) && !hasWorkouts() && (!cloudOn || window.Cloud.status.at > 0);
   const typePlan = () => { const p = profile(); return p && B.TYPES[p.type] ? B.TYPES[p.type] : null; };
+  const myPlan = () => B.buildPlan(profile()); // the weekly plan from the welcome answers, or null
   const calm = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   const fmtHeight = (cm, u) => {
     if (u !== 'ft') return Math.round(cm) + ' cm';
@@ -972,19 +1015,19 @@
     try { wel = JSON.parse(sessionStorage.getItem('lastset:wel') || 'null'); } catch (e) { wel = null; }
     if (wel) return wel;
     const p = profile() || {}, u = cloudOn && window.Cloud.session() ? window.Cloud.session().user : null;
-    wel = { name: p.name || (u && u.name ? u.name.split(' ')[0] : ''), age: p.age || '', kg: p.kg || '', cm: p.cm || '', wUnit: p.wUnit || S.prefs.defaultUnit || 'kg', hUnit: p.hUnit || 'cm', type: p.type || '' };
+    wel = { name: p.name || (u && u.name ? u.name.split(' ')[0] : ''), age: p.age || '', kg: p.kg || '', cm: p.cm || '', wUnit: p.wUnit || S.prefs.defaultUnit || 'kg', hUnit: p.hUnit || 'cm', type: p.type || '', level: p.level || '', days: p.days || '', minutes: p.minutes || '' };
     return wel;
   }
   async function saveProfile() {
     const d = welDraft();
-    S.prefs.profile = Object.assign({}, profile() || {}, { name: d.name.trim(), age: +d.age || null, kg: +d.kg || null, cm: +d.cm || null, wUnit: d.wUnit, hUnit: d.hUnit, type: d.type || null, done: Date.now(), skipped: false });
+    S.prefs.profile = Object.assign({}, profile() || {}, { name: d.name.trim(), age: +d.age || null, kg: +d.kg || null, cm: +d.cm || null, wUnit: d.wUnit, hUnit: d.hUnit, type: d.type || null, level: d.level || null, days: +d.days || null, minutes: +d.minutes || null, start: (profile() && profile().start) || C.todayISO(), done: Date.now(), skipped: false });
     if (!hasWorkouts()) S.prefs.defaultUnit = d.wUnit === 'lb' ? 'lb' : 'kg';
     await C.savePrefs();
     dropDraft();
   }
   function welcomePage(stepArg, query) {
     const edit = new URLSearchParams(query || '').get('edit') === '1';
-    const step = Math.max(edit ? 1 : 0, Math.min(3, parseInt(stepArg, 10) || 0));
+    const step = Math.max(edit ? 1 : 0, Math.min(4, parseInt(stepArg, 10) || 0));
     return { custom() { renderWelcome(step, edit); } };
   }
   function renderWelcome(step, edit, still) {
@@ -994,7 +1037,7 @@
     const go = (n) => { location.hash = `#/welcome/${n}${q}`; };
     const T = B.TYPES, keys = ['ecto', 'meso', 'endo'];
     const top = `<div class="wel-top">${step > (edit ? 1 : 0) ? '<button class="wel-back" data-act="wback" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>' : '<span></span>'}
-      ${step > 0 ? `<div class="wel-dots" role="img" aria-label="Step ${step} of 3">${[1, 2, 3].map((i) => `<i class="${i <= step ? 'on' : ''}"></i>`).join('')}</div>` : '<span></span>'}
+      ${step > 0 ? `<div class="wel-dots" role="img" aria-label="Step ${step} of 4">${[1, 2, 3, 4].map((i) => `<i class="${i <= step ? 'on' : ''}"></i>`).join('')}</div>` : '<span></span>'}
       ${edit ? '<a class="wel-skip" href="#/manage/settings">Cancel</a>' : '<button class="wel-skip" data-act="wskip">Skip</button>'}</div>`;
     let body = '';
     if (step === 0) {
@@ -1002,7 +1045,7 @@
         <div class="hero-stage" aria-hidden="true"><div class="hero-spin"><div class="face fr">${B.figure('front')}</div><div class="face bk">${B.figure('back')}</div></div><div class="hero-floor"></div></div>
         <div class="eyebrow">Welcome to LastSet</div>
         <h1 class="wel-title">Train every muscle.<br><span class="gold">Beat your last set.</span></h1>
-        <p class="muted wel-sub">Three quick questions, then pick a muscle on the body map and start your first workout.</p>
+        <p class="muted wel-sub">A few quick questions and we build your weekly plan. Then tap a muscle on the body to start.</p>
         <button class="btn primary big wel-cta" data-act="wnext">Let’s go</button>
       </div>`;
     } else if (step === 1) {
@@ -1022,17 +1065,32 @@
         <p class="wmsg" id="w-msg" role="alert"></p>
         <button class="btn primary big wel-cta" data-act="wnext">Continue</button>`;
     } else if (step === 2) {
+      const pick = (k, v, cls, inner) => `<button class="opt ${cls}${String(d[k]) === String(v) ? ' on' : ''}" data-act="wpick" data-k="${k}" data-v="${v}" aria-pressed="${String(d[k]) === String(v)}">${inner}</button>`;
+      body = `<h1 class="wel-h">Your training</h1><p class="muted wel-sub">So your plan fits your week.</p>
+        <div class="wq"><div class="wq-l">Have you trained in a gym before?</div>
+          <div class="opt-list" data-group="level">${Object.keys(B.LEVELS).map((k) => pick('level', k, '', `<b>${B.LEVELS[k].name}</b><small>${B.LEVELS[k].years}${k === 'beginner' ? ', or never' : ''}</small>`)).join('')}</div></div>
+        <div class="wq"><div class="wq-l">How many days a week can you work out?</div>
+          <div class="opt-row" data-group="days">${[2, 3, 4, 5, 6, 7].map((n) => pick('days', n, 'sq', n)).join('')}</div></div>
+        <div class="wq"><div class="wq-l">How much time can you give each workout?</div>
+          <div class="opt-row wrap" data-group="minutes">${B.TIMES.map(([m, l]) => pick('minutes', m, 'pill', l)).join('')}</div></div>
+        <p class="wmsg" id="w-msg" role="alert"></p>
+        <button class="btn primary big wel-cta" data-act="wnext">Continue</button>`;
+    } else if (step === 3) {
       body = `<h1 class="wel-h">Your body type</h1><p class="muted wel-sub">Pick the one closest to you. It sets your starting reps and rest.</p>
         <div class="bt-stage"><div class="bt-big" id="bt-big"></div><div class="bt-name" id="bt-name">${d.type ? esc(T[d.type].name) : 'Which one are you?'}</div></div>
         <div class="bt-cards" role="radiogroup" aria-label="Body type">${keys.map((k) => `<button class="bt-card ${d.type === k ? 'on' : ''}" role="radio" aria-checked="${d.type === k}" data-act="wtype" data-k="${k}"><span class="bt-fig">${B.typeFigure(T[k].shape)}</span><b>${T[k].name}</b><small>${esc(T[k].short)}</small></button>`).join('')}</div>
         <div class="bt-info" id="bt-info"></div>
-        <button class="btn primary big wel-cta" data-act="wnext" id="bt-next" ${d.type ? '' : 'disabled'}>${edit ? 'Save' : 'Continue'}</button>`;
+        <button class="btn primary big wel-cta" data-act="wnext" id="bt-next" ${d.type ? '' : 'disabled'}>See my plan</button>`;
     } else {
-      body = `<h1 class="wel-h">${d.name ? esc(d.name) + ', how' : 'How'} do you want to start?</h1><p class="muted wel-sub">You can do both later.</p>
-        <div class="choices">
-          <button class="choice" data-act="wfresh"><span class="ch-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2.3"/><path d="M6 8.5h12M12 8.5v6M12 14.5l-3 7M12 14.5l3 7M6 8.5l-2 5M18 8.5l2 5"/></svg></span><span><b>Start fresh</b><small>Pick a muscle on the body map and get the right exercises for it.</small></span></button>
-          <button class="choice" data-act="wnotes"><span class="ch-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg></span><span><b>I have workout notes</b><small>Import them from Google Keep and your old weights come across.</small></span></button>
-        </div>`;
+      const pl = B.buildPlan(d), tl = (B.TIMES.find(([m]) => m === +d.minutes) || [0, ''])[1];
+      body = pl ? `<h1 class="wel-h">${d.name ? esc(d.name) + ', here is your' : 'Your'} plan</h1>
+        <p class="muted wel-sub">${d.days} days a week · ${esc(tl)} a workout · ${esc(pl.level.name)} · ${esc(pl.type.name)}</p>
+        <div class="bt-stats"><div><b>${pl.sets}</b><span>sets</span></div><div><b>${pl.reps}</b><span>reps</span></div><div><b>${pl.rest}</b><span>rest</span></div></div>
+        <ol class="week">${pl.days.map((x, i) => `<li style="--d:${i}"><span class="wk-n">Day ${x.n}</span><span class="wk-b"><b>${esc(x.name)}</b><small>${esc(x.groups.join(' · '))} · ${x.exercises.length} exercises${x.cardio ? ' + cardio' : ''}</small></span></li>`).join('')}</ol>
+        <ul class="plan-notes">${[...pl.notes, pl.cardio + '.', pl.food + '.'].map((n) => `<li>${esc(n)}</li>`).join('')}</ul>
+        ${edit ? '<button class="btn primary big wel-cta" data-act="wsave">Save</button>'
+          : '<button class="btn primary big wel-cta" data-act="wstart">Start my first workout</button><button class="btn wel-alt" data-act="wnotes">I have old workout notes to import</button>'}`
+        : '<h1 class="wel-h">Almost there</h1><p class="muted wel-sub">A few answers are missing. Go back and fill them in.</p><button class="btn primary big wel-cta" data-act="wback">Back</button>';
     }
     app.innerHTML = `<div class="wel step-${step}">${top}<div class="wel-step ${dir}">${body}</div></div>`;
 
@@ -1060,7 +1118,7 @@
         <div class="bt-stats"><div><b>${p.sets}</b><span>sets</span></div><div><b>${p.reps}</b><span>reps</span></div><div><b>${p.rest}</b><span>rest</span></div></div>
         <p class="small muted" style="margin:10px 0 0">${esc(p.days)} · ${esc(p.cardio)}. ${esc(p.food)}. Once you log sets, your own numbers take over.</p></div>`;
     };
-    if (step === 2) {
+    if (step === 3) {
       paint(cur); showInfo(d.type);
       if (!d.type && !calm()) {
         let i = 0;
@@ -1126,9 +1184,14 @@
             : !(d.kg >= 30 && d.kg <= 300) ? 'Check your body weight.' : !(d.cm >= 120 && d.cm <= 230) ? 'Check your height.' : '';
           if (msg) { $('#w-msg').textContent = msg; return; }
         }
-        if (step === 2 && edit) { await saveProfile(); toast('Profile saved'); location.hash = '#/manage/settings'; return; }
+        if (step === 2 && !(d.level && d.days && d.minutes)) { $('#w-msg').textContent = !d.level ? 'Pick your gym experience.' : !d.days ? 'Pick how many days a week.' : 'Pick how long each workout can be.'; return; }
         go(step + 1);
-      } else if (act === 'wfresh') { await saveProfile(); location.hash = '#/body?first=1'; }
+      } else if (act === 'wpick') {
+        const k = b.dataset.k; d[k] = k === 'level' ? b.dataset.v : +b.dataset.v; keepDraft();
+        $$(`[data-group="${k}"] .opt`).forEach((o) => { const on = o === b; o.classList.toggle('on', on); o.setAttribute('aria-pressed', on); });
+        const m = $('#w-msg'); if (m) m.textContent = '';
+      } else if (act === 'wstart') { await saveProfile(); location.hash = '#/today'; }
+      else if (act === 'wsave') { await saveProfile(); toast('Profile saved'); location.hash = '#/manage/settings'; }
       else if (act === 'wnotes') { await saveProfile(); location.hash = '#/manage/data'; }
     };
   }
@@ -1147,7 +1210,7 @@
     const groups = ['Chest', 'Back', 'Shoulders', 'Arms', 'Legs', 'Abs', 'Neck'];
     const tp = typePlan(), p = profile();
     app.innerHTML = `<div class="bm">
-      <div class="bm-head"><div><div class="eyebrow">${first && p && p.name ? 'Hi ' + esc(p.name) + ' · body map' : 'Body map'}</div><h1>Pick a muscle</h1></div>
+      <div class="bm-head"><div><div class="eyebrow">${first && p && p.name ? 'Hi ' + esc(p.name) + ' · muscle guide' : 'Muscle guide'}</div><h1>Pick a muscle</h1></div>
         <div class="seg" id="bm-view" role="group" aria-label="Side">${['front', 'back'].map((v) => `<button data-v="${v}" class="${view === v ? 'on' : ''}" aria-pressed="${view === v}">${v === 'front' ? 'Front' : 'Back'}</button>`).join('')}</div></div>
       <div class="bm-stage" id="bm-stage"><div class="bm-flip" id="bm-flip">${B.figure(view, { done: pickedSet() })}</div>
         <div class="bm-tip" id="bm-tip" aria-live="polite">${first ? 'Tap any muscle to see exercises for it' : 'Tap a muscle'}</div></div>

@@ -86,13 +86,22 @@
   const MIRROR = 'matrix(-1 0 0 1 200 0)';
 
   let uid = 0;
-  /* the mannequin; opts.sel = selected muscle id, opts.done = Set of ids already picked */
+  /* the mannequin; opts.sel = selected muscle id, opts.done = Set of ids already picked.
+     opts.groups = Set of picked major groups: then whole groups (Chest, Back, ...) are the tap targets
+     (data-act="muscle"), small ones like the neck are drawn but not tappable, and opts.just glows once */
+  const MAJOR = ['Chest', 'Back', 'Shoulders', 'Arms', 'Legs', 'Abs'];
   function figure(view, opts) {
     const o = opts || {}, id = 'bf' + (++uid);
     const parts = view === 'back' ? BACK : FRONT;
     const byId = new Map();
     parts.forEach(([m, d]) => { if (!byId.has(m)) byId.set(m, []); byId.get(m).push(d); });
     const muscles = [...byId.entries()].map(([m, ds], i) => {
+      if (o.groups) {
+        const g = MUSCLES[m].group, tap = MAJOR.includes(g);
+        const gc = ['m', 'grp', tap ? '' : 'off', o.groups.has(g) ? 'sel' : '', o.just === g ? 'just' : ''].filter(Boolean).join(' ');
+        const ps = ds.map((d) => `<path d="${d}"/><path d="${d}" transform="${MIRROR}"/>`).join('');
+        return `<g class="${gc}" ${tap ? `data-act="muscle" data-m="${g}"` : ''} style="--i:${i}">${ps}</g>`;
+      }
       const cls = ['m', o.sel === m ? 'sel' : '', o.done && o.done.has(m) ? 'picked' : ''].filter(Boolean).join(' ');
       const paths = ds.map((d) => `<path d="${d}"/><path d="${d}" transform="${MIRROR}"/>`).join('');
       return `<g class="${cls}" data-m="${m}" style="--i:${i}" role="button" tabindex="0" aria-label="${MUSCLES[m].label}">${paths}</g>`;
@@ -100,7 +109,7 @@
     const face = view === 'back'
       ? '<path class="seam" d="M100,100 L100,176"/>'
       : '<path class="seam" d="M100,84 L100,140"/>';
-    return `<svg class="body-fig ${view}" viewBox="0 0 200 460" xmlns="http://www.w3.org/2000/svg">
+    return `<svg class="body-fig ${view}${o.groups ? ' groups' : ''}" ${o.groups ? 'aria-hidden="true" ' : ''}viewBox="0 0 200 460" xmlns="http://www.w3.org/2000/svg">
       <defs>
         <linearGradient id="${id}s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#242427"/><stop offset="1" stop-color="#121214"/></linearGradient>
         <linearGradient id="${id}m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a3a40"/><stop offset="1" stop-color="#1f1f23"/></linearGradient>
@@ -209,8 +218,69 @@
     return out;
   }
 
+  /* ---------- weekly plan: days a week, time per workout, gym experience and body type ---------- */
+  const LEVELS = {
+    beginner: { name: 'Beginner', years: '0–1 year', sets: '2–3', note: 'Learn each movement with a light weight first. Add weight once every set reaches the top of your rep range.' },
+    intermediate: { name: 'Intermediate', years: '2–5 years', sets: '3–4', note: 'Add a little weight or one rep each week, and swap some exercises every 6–8 weeks.' },
+    advanced: { name: 'Advanced', years: '5+ years', sets: '3–5', note: 'Push the main lifts hard and take a lighter week every 5–6 weeks.' },
+  };
+  // a day = the muscles it works, in the order exercises are picked (a muscle listed twice gets a second exercise)
+  const DAYS = {
+    fullA: { name: 'Full body A', parts: ['quads', 'chest', 'lats', 'sideDelts', 'biceps', 'abs', 'hamstrings'] },
+    fullB: { name: 'Full body B', parts: ['hamstrings', 'upperChest', 'midBack', 'frontDelts', 'triceps', 'obliques', 'quads'] },
+    upper: { name: 'Upper body', parts: ['chest', 'lats', 'frontDelts', 'midBack', 'sideDelts', 'biceps', 'triceps'] },
+    lower: { name: 'Lower body', parts: ['quads', 'hamstrings', 'glutes', 'calves', 'abs', 'adductors', 'obliques'] },
+    push: { name: 'Push', parts: ['chest', 'frontDelts', 'upperChest', 'sideDelts', 'triceps', 'chest', 'triceps'] },
+    pull: { name: 'Pull', parts: ['lats', 'midBack', 'rearDelts', 'biceps', 'lats', 'traps', 'biceps'] },
+    legs: { name: 'Legs', parts: ['quads', 'hamstrings', 'glutes', 'calves', 'quads', 'abs', 'adductors'] },
+    chest: { name: 'Chest & triceps', parts: ['chest', 'upperChest', 'triceps', 'chest', 'triceps', 'serratus', 'upperChest'] },
+    back: { name: 'Back & biceps', parts: ['lats', 'midBack', 'biceps', 'erectors', 'lats', 'biceps', 'teres'] },
+    shoulders: { name: 'Shoulders & abs', parts: ['frontDelts', 'sideDelts', 'rearDelts', 'traps', 'abs', 'sideDelts', 'obliques'] },
+    arms: { name: 'Arms', parts: ['biceps', 'triceps', 'forearmFlex', 'biceps', 'triceps', 'forearmExt', 'abs'] },
+    active: { name: 'Cardio & core', parts: ['abs', 'obliques', 'abs'], cardio: true },
+  };
+  const SPLITS = {
+    2: { all: ['fullA', 'fullB'] },
+    3: { beginner: ['fullA', 'fullB', 'fullA'], other: ['push', 'pull', 'legs'] },
+    4: { advanced: ['chest', 'back', 'legs', 'shoulders'], other: ['upper', 'lower', 'upper', 'lower'] },
+    5: { beginner: ['upper', 'lower', 'push', 'pull', 'legs'], intermediate: ['push', 'pull', 'legs', 'upper', 'lower'], advanced: ['chest', 'back', 'legs', 'shoulders', 'arms'] },
+    6: { all: ['push', 'pull', 'legs', 'push', 'pull', 'legs'] },
+    7: { all: ['push', 'pull', 'legs', 'push', 'pull', 'legs', 'active'] },
+  };
+  const TIMES = [[30, '30 min'], [45, '45 min'], [60, '1 hour'], [90, '1½ hours'], [120, '2 hours']];
+  const PER_SESSION = { 30: 3, 45: 4, 60: 5, 90: 6, 120: 7 }; // exercises that fit in the time, with rests
+  function pickExercises(parts, n, skip) {
+    const ptr = {}, out = [], seen = new Set();
+    if (skip) parts.forEach((m) => { ptr[m] = Math.min(skip, MUSCLES[m].ex.length - 1); }); // the second Push day of a week gets different exercises
+    for (let pass = 0; out.length < n && pass < 4; pass++) {
+      for (const m of parts) {
+        if (out.length >= n) break;
+        const list = MUSCLES[m].ex; let j = ptr[m] || 0;
+        while (j < list.length && seen.has(list[j][0])) j++;
+        if (j < list.length) { out.push(list[j][0]); seen.add(list[j][0]); ptr[m] = j + 1; }
+      }
+    }
+    return out;
+  }
+  /* p = profile: { days, minutes, level, type } -> the week, or null until those are answered */
+  function buildPlan(p) {
+    if (!p || !p.days || !p.minutes || !LEVELS[p.level]) return null;
+    const sp = SPLITS[p.days] || SPLITS[3];
+    const keys = sp[p.level] || sp.other || sp.all;
+    const lv = LEVELS[p.level], ty = TYPES[p.type] || TYPES.meso, per = PER_SESSION[p.minutes] || 5;
+    const days = keys.map((k, i) => {
+      const d = DAYS[k], again = keys.slice(0, i).includes(k) && !/^full/.test(k);
+      return { n: i + 1, key: k, name: d.name, cardio: !!d.cardio, groups: [...new Set(d.parts.map((m) => MUSCLES[m].group))], exercises: pickExercises(d.parts, d.cardio ? 3 : per, again ? 1 : 0) };
+    });
+    const notes = [lv.note];
+    if (p.days >= 7) notes.push('Day 7 is light on purpose: muscles grow while you rest.');
+    if (p.minutes <= 30) notes.push('Short on time: keep rests at the low end and get straight to your working sets.');
+    if (p.minutes >= 120) notes.push('With two hours, do the hardest exercises first while you are fresh.');
+    return { days, per, sets: lv.sets, reps: ty.plan.reps, rest: ty.plan.rest, cardio: ty.plan.cardio, food: ty.plan.food, level: lv, type: ty, notes };
+  }
+
   // which muscles each side of the mannequin shows
   const VIEWS = { front: [...new Set(FRONT.map(([m]) => m))], back: [...new Set(BACK.map(([m]) => m))] };
 
-  window.Body = { MUSCLES, VIEWS, figure, centerOf, TYPES, typeFigure, mixShape, library };
+  window.Body = { MUSCLES, MAJOR, VIEWS, figure, centerOf, TYPES, typeFigure, mixShape, library, LEVELS, TIMES, buildPlan };
 })();

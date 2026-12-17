@@ -515,3 +515,53 @@ body.onboarding main { padding-top: calc(10px + env(safe-area-inset-top)); }
 .bt-big { width: 130px; height: 236px; }
 .bm-stage .body-fig { overflow: hidden; }
 .bm.has-go { padding-bottom: 70px; }
+
+/* welcome: training questions and the weekly plan */
+.wq { margin-bottom: 18px; }
+.wq-l { font-weight: 800; font-size: 15px; margin-bottom: 8px; }
+.opt { border: 1px solid var(--line2); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; transition: border-color .2s, background .2s, transform .15s; }
+.opt:active { transform: scale(.97); }
+.opt.on { border-color: var(--accent); background: linear-gradient(180deg, var(--gold-soft), transparent); box-shadow: 0 0 0 1px var(--accent); }
+.opt-list { display: flex; flex-direction: column; gap: 8px; }
+.opt-list .opt { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 13px 15px; border-radius: 14px; text-align: left; }
+.opt-list .opt b { font-size: 15.5px; }
+.opt-list .opt small { color: var(--muted); font-size: 13px; }
+.opt-list .opt.on small { color: var(--accent); }
+.opt-row { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.opt-row.wrap { display: flex; flex-wrap: wrap; }
+.opt.sq { height: 48px; border-radius: 12px; font-size: 18px; font-weight: 800; }
+.opt.pill { padding: 10px 14px; border-radius: 999px; font-weight: 700; font-size: 14px; }
+.opt.on.sq, .opt.on.pill { color: var(--accent); }
+.week { list-style: none; margin: 14px 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.week li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; animation: rise .35s ease both; animation-delay: calc(var(--d) * 60ms + .1s); }
+.wk-n { flex: none; width: 50px; font-size: 11.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+.wk-b b { display: block; font-size: 15px; }
+.wk-b small { color: var(--muted); font-size: 12.5px; }
+.plan-notes { margin: 0 0 16px; padding-left: 18px; color: var(--muted); font-size: 13.5px; }
+.plan-notes li { margin: 3px 0; }
+.wel-alt { width: 100%; margin-top: 8px; background: none; border-color: transparent; color: var(--muted); }
+
+/* Today: tap a muscle group on the body */
+.pick h2 { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.mq { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; max-width: 330px; margin: 0 auto 10px; }
+.mq-side { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.mq-side span { font-size: 11px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
+.mq-side .body-fig { max-height: 330px; }
+.body-fig.groups .m { animation: none; }
+.body-fig.groups .scan-wrap { display: none; }
+.body-fig.groups .m.off { pointer-events: none; }
+.body-fig.groups .m.off path { fill: #222226; stroke: rgba(255, 255, 255, .06); }
+.body-fig.groups .m.sel { animation: none; filter: none; }
+.body-fig.groups .m.just { animation: grpPop .6s cubic-bezier(.2, .8, .2, 1.4) both; }
+@keyframes grpPop { 0% { transform: scale(.9); filter: drop-shadow(0 0 0 rgba(240, 214, 117, 0)); } 60% { transform: scale(1.06); filter: drop-shadow(0 0 10px rgba(240, 214, 117, .9)); } 100% { transform: none; filter: none; } }
+.mchips.major { grid-template-columns: repeat(3, 1fr); }
+.mq-more { margin-top: 10px; text-align: center; }
+.linkbtn { border: 0; background: none; color: var(--accent); font: inherit; font-weight: 800; cursor: pointer; padding: 4px 2px; }
+.linkbtn.on { text-decoration: underline; text-underline-offset: 3px; }
+.pick.folded { padding: 12px 16px; }
+.pick-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.pick-row b { font-size: 16px; }
+.item { scroll-margin-top: 76px; }
+.item.flash { animation: flash 1.4s ease-out 1; }
+@keyframes flash { 0% { box-shadow: 0 0 0 2px var(--accent), 0 0 24px rgba(212, 175, 55, .45); } 100% { box-shadow: var(--shadow); } }
+@media (prefers-reduced-motion: reduce) { .body-fig.groups .m.just, .item.flash, .week li { animation: none; } }
