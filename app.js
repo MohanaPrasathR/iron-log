@@ -582,7 +582,7 @@
             <p class="small muted" style="margin:0 0 4px">Tap a muscle group on the body.</p>
             <div class="mq">${['front', 'back'].map((v) => `<div class="mq-side">${B.figure(v, { groups: on, just: justPicked })}<span>${v === 'front' ? 'Front' : 'Back'}</span></div>`).join('')}</div>
             <div class="mchips major">${B.MAJOR.map((m) => `<button class="mchip ${on.has(m) ? 'on' : ''}" data-act="muscle" data-m="${m}" aria-pressed="${on.has(m)}">${m}<small>${ago(m)}</small></button>`).join('')}</div>
-            <div class="mq-more small muted">Also: ${['Neck', 'Cardio'].map((m) => `<button class="linkbtn ${on.has(m) ? 'on' : ''}" data-act="muscle" data-m="${m}" aria-pressed="${on.has(m)}">${m}</button>`).join(' · ')}</div>
+            <div class="mq-more small muted">Also: <button class="linkbtn ${on.has('Cardio') ? 'on' : ''}" data-act="muscle" data-m="Cardio" aria-pressed="${on.has('Cardio')}">Cardio</button></div>
             ${!plan.muscles.length && sug && !nextCard ? `<p class="small muted" style="margin:10px 0 0">Suggested: <button class="btn sm" data-act="muscle" data-m="${sug}">${sug}</button> (${last[sug] ? 'last trained ' + ago(sug) : 'not trained yet'})</p>` : ''}</div>`;
         })()}
         ${logged}
