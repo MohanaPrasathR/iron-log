@@ -323,8 +323,145 @@ function sizeTo(el) {
   return { w: Math.max(80, Math.round(r.width)), h: Math.max(80, Math.round(r.height)) };
 }
 
+/* ---------- the anatomy figure: every muscle you can see, from Z-Anatomy (CC BY-SA 4.0) ----------
+   models/muscles.bin, built by tools/build-muscles.mjs. Each point knows its part (a muscle, a head of one, or a tendon);
+   each part knows its muscle in body.js and its group, so a tap picks the group and the colours follow the groups. */
+let musclesPromise = null;
+export function loadMuscles() {
+  if (!musclesPromise) {
+    musclesPromise = fetch(new URL('models/muscles.bin', document.baseURI)).then((r) => {
+      if (!r.ok) throw new Error('muscle model ' + r.status);
+      return r.arrayBuffer();
+    }).then(parseMuscles);
+    musclesPromise.catch(() => { musclesPromise = null; });
+  }
+  return musclesPromise;
+}
+function parseMuscles(ab) {
+  const dv = new DataView(ab);
+  if (String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3)) !== 'LSM1') throw new Error('not a muscle file');
+  const n = dv.getUint32(4, true), ni = dv.getUint32(8, true), scale = dv.getFloat32(16, true), wide = dv.getUint32(20, true) & 1;
+  let o = 24;
+  const take = (bytes) => { const b = ab.slice(o, o + bytes); o += bytes; return b; };
+  const q = new Int16Array(take(n * 6)), pos = new Float32Array(n * 3);
+  for (let i = 0; i < n * 3; i++) pos[i] = q[i] * scale;
+  const index = wide ? new Uint32Array(take(ni * 4)) : new Uint16Array(take(ni * 2));
+  const part = new Uint8Array(take(n));
+  const jl = new DataView(take(4)).getUint32(0, true);
+  const J = JSON.parse(new TextDecoder().decode(take(jl)));
+  return { n, pos, index, part, parts: J.parts, credit: J.credit };
+}
+const MUSCLE = { base: '#b9b9c0', tendon: '#dcd9d2', head: '#a9a9b1', bone: '#e4dfd3', eye: '#eef0f3' };
+function anatomyGeometry(A) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(A.pos, 3));
+  g.setIndex(new THREE.BufferAttribute(A.index, 1));
+  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(A.n * 3), 3));
+  g.computeVertexNormals();
+  return g;
+}
+// one colour per part: its group's colour (picked, hovered, recovery), else a grey that differs a little from part to
+// part, so neighbouring muscles read apart; tendons are paler
+function paintAnatomy(g, A, selected, hover, heat) {
+  const skin = new THREE.Color(MUSCLE.base), white = new THREE.Color('#ffffff'), some = !!(selected && selected.size);
+  const per = A.parts.map((p, i) => {
+    if (p.group === 'Bone' || p.group === 'Eye') return new THREE.Color(p.group === 'Bone' ? MUSCLE.bone : MUSCLE.eye);
+    const grey = new THREE.Color(p.tendon ? MUSCLE.tendon : p.group ? MUSCLE.base : MUSCLE.head).multiplyScalar(0.96 + 0.08 * (((i * 2654435761) >>> 0) % 1000) / 1000);
+    const gi = GROUPS.indexOf(p.group);
+    if (gi < 0) return grey;
+    const on = !!(selected && selected.has(p.group));
+    let c;
+    if (heat) {
+      const base = new THREE.Color(HEAT[heat[p.group]] || MUSCLE.base);
+      c = on ? base.lerp(white, 0.06) : hover === p.group ? base.lerp(white, 0.22) : some ? base.lerp(skin, 0.78) : base;
+    } else c = on ? new THREE.Color(COLORS.pick) : hover === p.group ? new THREE.Color(COLORS.hover) : grey;
+    return p.tendon ? c.lerp(white, 0.35) : c;
+  });
+  const col = g.attributes.color.array;
+  for (let i = 0; i < A.n; i++) { const c = per[A.part[i]]; col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+  g.attributes.color.needsUpdate = true;
+}
+async function mountAnatomyPicker(el, opts, A) {
+  const R0 = renderer(), scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(24, 1, 1, 200);
+  studio(scene);
+  let selected = new Set(opts.selected || []), hover = null, heat = opts.heat || null;
+  // both sides: a few thin parts (tendons, the scalp) are open shells, and their inside would show as a hole
+  const geo = anatomyGeometry(A), mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.58, metalness: 0, side: THREE.DoubleSide });
+  paintAnatomy(geo, A, selected, hover, heat);
+  const front = figure(geo, mat), back = figure(geo, mat);
+  const gap = front.width * 0.53;
+  front.holder.position.x = -gap; back.holder.position.x = gap; back.holder.rotation.y = Math.PI;
+  scene.add(front.holder, back.holder, shadowAt(-gap, front.width * 0.82), shadowAt(gap, front.width * 0.82));
+  el.appendChild(R0.domElement);
+  // the figure is Z-Anatomy's work, shared on condition that it is credited (CC BY-SA 4.0): a small link to the credits
+  const credit = document.createElement('a');
+  credit.className = 'anat-credit'; credit.href = 'credits'; credit.textContent = 'Z-Anatomy';
+  credit.setAttribute('aria-label', 'Anatomy figure by Z-Anatomy, CC BY-SA 4.0. Open the credits');
+  el.appendChild(credit);
+  const draw = () => {
+    if (!el.isConnected || R0.domElement.parentNode !== el) return;
+    const { w, h } = sizeTo(el);
+    resize(R0, w, h, 3);
+    const foot = heat ? 1.75 : 0.3, top = front.height + 0.35;
+    fit(camera, w, h, gap + front.width / 2 + 0.2, (top + foot) / 2, (top - foot) / 2);
+    R0.render(scene, camera);
+  };
+  const recolor = () => { paintAnatomy(geo, A, selected, hover, heat); draw(); };
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), inv = new THREE.Matrix4(), at = new THREE.Vector3();
+  // the points that belong to a muscle group, and which group, for a tap that lands on a bone or a tendon
+  const near = [], nearG = [];
+  for (let i = 0; i < A.n; i++) { const gi = GROUPS.indexOf(A.parts[A.part[i]].group); if (gi >= 0) { near.push(i); nearG.push(gi); } }
+  const groupAt = (ev) => {
+    const r = R0.domElement.getBoundingClientRect();
+    ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    const hit = ray.intersectObjects([front.mesh, back.mesh], false)[0];
+    if (!hit) return null;
+    const p = A.parts[A.part[hit.face.a]];
+    if (p && GROUPS.includes(p.group)) return p.group;
+    // the breastbone, a kneecap, the shin bone: the nearest muscle within 4.5 cm of the finger
+    at.copy(hit.point).applyMatrix4(inv.copy(hit.object.matrixWorld).invert());
+    let best = -1, bd = 0.45 * 0.45;
+    for (let k = 0; k < near.length; k++) {
+      const i = near[k] * 3, dx = A.pos[i] - at.x, dy = A.pos[i + 1] - at.y, dz = A.pos[i + 2] - at.z, d = dx * dx + dy * dy + dz * dz;
+      if (d < bd) { bd = d; best = nearG[k]; }
+    }
+    return best < 0 ? null : GROUPS[best];
+  };
+  let down = null;
+  const cv = R0.domElement;
+  const on = {
+    pointerdown: (e) => { down = { x: e.clientX, y: e.clientY }; },
+    pointerup: (e) => {
+      if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 10) { down = null; return; }
+      down = null;
+      const gname = groupAt(e);
+      if (gname && opts.onPick) opts.onPick(gname);
+    },
+    pointermove: (e) => {
+      if (e.pointerType !== 'mouse') return;
+      const gname = groupAt(e);
+      if (gname !== hover) { hover = gname; cv.style.cursor = gname ? 'pointer' : ''; recolor(); }
+    },
+    pointerleave: () => { if (hover) { hover = null; recolor(); } },
+    webglcontextrestored: () => setTimeout(draw, 0),
+  };
+  Object.keys(on).forEach((k) => cv.addEventListener(k, on[k]));
+  const ro = new ResizeObserver(() => draw()); ro.observe(el);
+  draw();
+  return {
+    setSelected(s) { selected = new Set(s); recolor(); },
+    setHeat(h) { heat = h || null; recolor(); },
+    dispose() { ro.disconnect(); geo.dispose(); mat.dispose(); credit.remove(); Object.keys(on).forEach((k) => cv.removeEventListener(k, on[k])); cv.style.cursor = ''; },
+  };
+}
+
 /* ---------- the muscle picker: front and back side by side; tap a muscle group ---------- */
 export async function mountPicker(el, opts) {
+  // the anatomy figure when it loads; the drawn body if it does not
+  const A = await loadMuscles().catch(() => null);
+  if (!el.isConnected) return null;
+  if (A) return mountAnatomyPicker(el, opts, A);
   const body = await loadBody();
   if (!el.isConnected) return null;
   const R0 = renderer(), scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(24, 1, 1, 200);

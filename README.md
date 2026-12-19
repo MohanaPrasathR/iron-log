@@ -140,8 +140,10 @@ Any static host works. On Cloudflare Pages: framework *None*, no build command, 
 | `launch3d.js` | The opening animation in 3D: the athlete with its bones, the barbell, the press as a function of time, the hand-over to the app's logo |
 | `app.js` | Screens: welcome, Today, workout, focus, Progress, Exercises, Log, Manage, sign-in |
 | `body.js` | Muscle-map mannequin, body-type figures, starter exercises for every muscle |
-| `body3d.js` | The 3D body: recovery map (tap a muscle), turning intro figure, body-type mannequins, muscle-definition shading |
+| `body3d.js` | The 3D figures: the anatomy figure for the recovery map and muscle picker (tap a muscle), turning intro figure, body-type mannequins, muscle-definition shading |
+| `models/muscles.bin` | The anatomy figure (every muscle and bone you can see), built by `tools/build-muscles.mjs` from Z-Anatomy; CC BY-SA 4.0, see `models/LICENSE-muscles.md` |
 | `models/body.bin`, `models/skin.bin` | The 3D body data, built and posed by `tools/build-body.mjs` from MakeHuman, and its bones (for the opening) |
+| `credits.html` | Credits for the anatomy figure, the body, three.js and the fonts |
 | `vendor/three.module.min.js` | three.js, for the 3D body and the opening |
 | `core.js` | Storage and sync merge, exercise grouping, progress stats, muscle groups, workout prediction, soreness, charts |
 | `parser.js` | Reads free-form workout notes (many formats) into structured workouts |
@@ -174,6 +176,7 @@ Workouts belong to the person who logged them. Personal workout data is never co
 
 ### Third-party assets
 
+- **Anatomy figure:** [Z-Anatomy](https://github.com/LluisV/Z-Anatomy) (3D models and anatomy by Kousaku Okubo and Gauthier Kervyn), CC BY-SA 4.0, based on BodyParts3D (DBCLS), CC BY 4.0. `tools/build-muscles.mjs` keeps the muscles and bones that show, simplifies them and labels the muscle groups into `models/muscles.bin`, which stays under **CC BY-SA 4.0** (not MIT); see `models/LICENSE-muscles.md`. The app credits it on the figure and in `credits.html`.
 - **3D body:** the [MakeHuman](https://github.com/makehumancommunity/makehuman) base mesh, shape targets and skeleton weights, released as CC0 (public domain). `tools/build-body.mjs` turns them into `models/body.bin` and `models/skin.bin`.
 - **three.js** (MIT), in `vendor/` with its license (`vendor/three.LICENSE`).
 - **Fonts:** [Space Grotesk](https://github.com/floriankarsten/space-grotesk) and [Manrope](https://github.com/googlefonts/manrope), both under the SIL Open Font License 1.1, in `fonts/` with their licenses.
