@@ -10,11 +10,11 @@ Copy these into Play Console. Graphics are in this folder.
 | App icon | `play-icon-512.png` (512 × 512) |
 | Feature graphic | `feature-graphic-1024x500.png` (1024 × 500) |
 | Phone screenshots | `screenshot-1-today.png` to `screenshot-5-plan.png` (1080 × 1920, upload in this order) |
-| Privacy policy URL | https://lastset-app.netlify.app/privacy |
-| Account deletion URL | https://lastset-app.netlify.app/privacy#delete |
-| Website | https://lastset-app.netlify.app |
+| Privacy policy URL | https://lastset-rho.vercel.app/privacy |
+| Account deletion URL | https://lastset-rho.vercel.app/privacy#delete |
+| Website | https://lastset-rho.vercel.app |
 
-The app opens `lastset-app.netlify.app` (set in `android/app/build.gradle`), because some internet providers in India block `*.pages.dev`. With your own domain later, change it there and in these links, raise `versionCode`, and build again.
+The app opens `lastset-rho.vercel.app` (set in `android/app/build.gradle` and `res/xml/shortcuts.xml`), because some internet providers in India block `*.pages.dev`; it opened the Netlify copy until version 2.1, but Netlify's free plan runs out of deploys within a month. With your own domain later, change it there and in these links, raise `versionCode`, and build again.
 
 ## Short description (80 characters max)
 
@@ -48,7 +48,7 @@ LastSet is free.
 ## Data safety answers
 
 - Does your app collect or share user data? **Yes, collects. Does not share.**
-- Data types collected (Supabase, Netlify, Cloudflare and the SMS service only process data for you, so that is not "sharing"):
+- Data types collected (Supabase, Vercel, Netlify, Cloudflare and the SMS service only process data for you, so that is not "sharing"):
   - Personal info → **Phone number** (if they sign in with it) and **Email address** (if they sign in with Google): collected, not shared, optional. Purpose: Account management.
   - Personal info → **Name** (from Google, and the optional name in the profile): optional. Purposes: Account management, App functionality.
   - Personal info → **User IDs** (the account ID that keeps each person's backup apart): required. Purpose: Account management.

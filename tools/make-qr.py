@@ -1,6 +1,7 @@
 # python tools/make-qr.py [url] [out.svg]
 # Makes the QR codes for the download page and checks each by reading it back:
-#   icons/qr-get.svg for lastset.pages.dev and icons/qr-get-netlify.svg for the Netlify copy (get.js picks one)
+#   icons/qr-get.svg for lastset.pages.dev, icons/qr-get-netlify.svg for the Netlify copy and icons/qr-get-vercel.svg for
+#   the Vercel copy (get.js picks one)
 # Needs opencv-python (pip install opencv-python). Run again if the site's address changes.
 import sys
 import cv2

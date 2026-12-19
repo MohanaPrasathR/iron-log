@@ -9,7 +9,7 @@
   var view = L.platform; // the visitor's own device first
   document.body.classList.toggle('on-phone', L.platform !== 'desktop'); // no QR code when you are already on the phone
   // the code opens the same address as this page (an internet provider may block one of them and not the other)
-  var qr = $('.g-qr img'), host = { 'lastset-app.netlify.app': 'icons/qr-get-netlify.svg' }[location.hostname];
+  var qr = $('.g-qr img'), host = { 'lastset-app.netlify.app': 'icons/qr-get-netlify.svg', 'lastset-rho.vercel.app': 'icons/qr-get-vercel.svg' }[location.hostname];
   if (host) qr.src = host;
 
   function paintSteps(os) {
