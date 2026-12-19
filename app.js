@@ -441,14 +441,13 @@
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') swLoop(); });
     swLoop();
   }
-  /* the rest bar only appears on the workout screen while you rest (ticking a set starts it), never before
-     and on no other screen; it keeps timing in the background. With auto-start off it waits there to be tapped. */
+  /* the rest bar is on the workout screen as soon as it has an exercise to enter, ready to tap (ticking a set
+     starts it by itself), and on no other screen; it keeps timing in the background. */
   let trayOn = false;
-  const setsStarted = () => !!(plan && plan.items.some((i) => (i.cardio ? i.done : i.sets.some((x) => x.done))));
   function showTray(on) {
     trayOn = on;
     const tray = $('#tray'); if (!tray) return;
-    const vis = on && (SW.run || swMs() > 0 || (!autoRest() && setsStarted()));
+    const vis = on && (SW.run || swMs() > 0 || !!(plan && plan.items.length));
     tray.hidden = !vis; document.body.classList.toggle('has-tray', vis);
   }
 

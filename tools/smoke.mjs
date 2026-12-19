@@ -33,9 +33,12 @@ async function newPerson() {
     ok((await b.js(`return [...document.querySelectorAll('.mrow b')].every((x) => x.textContent === '–')`)), 'no made-up freshness numbers');
     await t.click('.mrow[data-m="Chest"]');
     ok((await t.text('.map-go b')) === 'Chest', 'tapping Chest picks it');
+    ok(await b.js(`return document.querySelector('#tray').hidden`), 'no rest bar on Home');
     await t.click('[data-act="startsel"]', 500);
     let p = await t.plan();
     ok(p.items.length >= 3 && p.items.every((i) => i.muscle === 'Chest'), 'Start gives chest exercises', p.items.map((i) => i.name));
+    ok(await b.js(`return !document.querySelector('#tray').hidden && document.body.classList.contains('has-tray')`), 'the rest bar is there while you enter the first set');
+    ok((await t.text('#rb-label')) === 'Tap to start rest' && (await t.text('#rb-clock')) === '0:00', 'waiting at 0:00 to be tapped', await t.text('#rb-label'));
     ok(!(await t.has('.bottom:not([hidden])')) || (await b.js(`return getComputedStyle(document.querySelector('.bottom')).display`)) === 'none', 'the workout is full screen');
     ok((await t.text('.x-head small')).startsWith('First time'), 'first-time hint instead of old weights');
     await t.type('.item.is-cur [data-s="0"] [data-f="w"]', '40');
@@ -44,7 +47,7 @@ async function newPerson() {
     await t.tick(0, 0);
     p = await t.plan();
     ok(p.items[0].sets[0].done && +p.items[0].sets[0].w === 40, 'the set is saved as typed', p.items[0].sets[0]);
-    ok(await b.js(`return !document.querySelector('#tray').hidden`), 'ticking a set starts the rest timer');
+    ok(await b.js(`return !document.querySelector('#tray').hidden && document.querySelector('#restbar').classList.contains('running')`), 'ticking a set starts the rest timer');
     await t.click('[data-act="finish"]');
     ok((await t.text('#modal .sheet')).includes('1 of'), 'Finish says how many sets are ticked');
     await t.click('#modal [data-ok]', 800);
@@ -135,6 +138,7 @@ async function regular() {
     // look around while it runs
     await t.click('[data-act="home"]', 400);
     ok(await t.has('.resume-card') && !(await t.has('.next2')), 'Home offers Resume instead of a new suggestion');
+    ok(await b.js(`return document.querySelector('#tray').hidden`), 'the rest bar stays on the workout screen');
     await b.js(`location.hash = '#/log'; await new Promise((r) => setTimeout(r, 500));`);
     ok(await b.js(`return !document.querySelector('#resume').hidden && !document.body.classList.contains('in-workout')`), 'other screens show the Resume bar');
     await t.click('#resume', 500);
@@ -162,7 +166,11 @@ async function regular() {
     // a past day, from the calendar button
     await b.js(`const i = document.querySelector('#t-date'); i.value = '2026-12-14'; i.dispatchEvent(new Event('change')); await new Promise((r) => setTimeout(r, 400));`);
     ok((await t.text('.h-head .eyebrow')).toUpperCase().includes('PAST DAY'), 'picking another date fills in a past day', await t.text('.h-head .eyebrow'));
-    await t.click('[data-act="empty"]', 400); await t.type('#add-q', 'calf'); await t.click('.add-row'); await t.click('.add-head [data-x]');
+    await t.click('[data-act="empty"]', 400);
+    ok(await b.js(`return document.querySelector('#tray').hidden`), 'an empty workout has no rest bar yet');
+    await t.type('#add-q', 'calf'); await t.click('.add-row');
+    ok(await b.js(`return !document.querySelector('#tray').hidden`), 'adding an exercise brings it');
+    await t.click('.add-head [data-x]');
     await t.type('.item.is-cur [data-s="0"] [data-f="r"]', '15'); await t.tick(0, 0); await t.click('[data-act="finish"]');
     if (await t.has('#modal [data-ok]')) await t.click('#modal [data-ok]', 800);
     ok((await b.js(`return Core.S.byDate.get('2026-12-14').exercises.some((e) => /calf/i.test(e.name) && e.sets.some((x) => x.r === 15))`)), 'and saves to that day');
