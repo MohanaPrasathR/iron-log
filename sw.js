@@ -2,8 +2,8 @@
    that connects but never answers. Right after opening, this looks for a newer version in the background. When every
    file of it has arrived they are saved together, so old and new parts never mix, and the app is told (it reloads, or
    offers to). Only the app's own files are kept here; sign-in and cloud data (Supabase, Google) never are. */
-const CACHE = 'lastset-v26';
-const FILES = ['./', 'theme.js', 'install.js', 'intro.js', 'styles.css', 'app.js', 'core.js', 'body.js', 'body3d.js', 'launch3d.js', 'vendor/three.module.min.js', 'models/body.bin', 'models/skin.bin', 'models/muscles.bin', 'fonts/manrope-latin.woff2', 'fonts/manrope-latin-ext.woff2', 'fonts/space-grotesk-latin.woff2', 'fonts/space-grotesk-latin-ext.woff2', 'cloud.js', 'config.js', 'privacy.html', 'credits.html', 'get.html', 'get.js', 'icons/qr-get.svg', 'icons/qr-get-netlify.svg', 'parser.js', 'icon.svg', 'manifest.webmanifest'];
+const CACHE = 'lastset-v27';
+const FILES = ['./', 'theme.js', 'install.js', 'intro.js', 'styles.css', 'app.js', 'diet.js', 'measure.js', 'routines.js', 'foods.json', 'core.js', 'body.js', 'body3d.js', 'launch3d.js', 'form3d.js', 'vendor/three.module.min.js', 'models/body.bin', 'models/skin.bin', 'models/muscles.bin', 'fonts/manrope-latin.woff2', 'fonts/manrope-latin-ext.woff2', 'fonts/space-grotesk-latin.woff2', 'fonts/space-grotesk-latin-ext.woff2', 'cloud.js', 'config.js', 'privacy.html', 'credits.html', 'get.html', 'get.js', 'icons/qr-get.svg', 'icons/qr-get-netlify.svg', 'icons/qr-get-vercel.svg', 'parser.js', 'icon.svg', 'manifest.webmanifest'];
 const EVERY = 60 * 1000; // look for a newer version at most this often
 
 /* Hosts answer /index.html or /get.html with a redirect to the short address. A browser will not open a page from a

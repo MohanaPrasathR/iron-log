@@ -17,7 +17,7 @@
 
   const UNIT_SHORT = { kg: 'kg', db: 'db', kb: 'kb', bb: 'bb', plate: ' plate', stack: ' stack', lb: 'lb', bw: 'bw' };
   const wStr = (s) => (s.w == null ? '' : num(s.w) + (UNIT_SHORT[s.u] != null ? UNIT_SHORT[s.u] : s.u ? ' ' + s.u : ''));
-  const repStr = (s) => `${s.r == null ? '?' : num(s.r)}${s.r2 != null ? '/' + num(s.r2) : ''}${s.f ? 'f' : ''}`;
+  const repStr = (s) => `${s.r == null ? '?' : num(s.r)}${s.r2 != null ? '/' + num(s.r2) : ''}${s.f ? 'f' : ''}${s.rpe ? ' @' + num(s.rpe) : ''}`;
   function fmtSets(sets, ex) {
     if (!sets.length) return ex && ex.minutes != null ? `${num(ex.minutes)} min` : '';
     // when straps / wraps differ between sets, each run of sets gets its own small tag
@@ -25,11 +25,11 @@
     const groups = [];
     sets.forEach((s) => {
       const sk = mixed ? supKey(s.sup) : '';
-      const k = wStr(s) + (s.warm ? '|w' : '') + '|' + sk;
+      const k = wStr(s) + (s.warm ? '|w' : '') + (s.drop ? '|d' : '') + '|' + sk;
       const g = groups[groups.length - 1];
-      if (g && g.k === k) g.sets.push(s); else groups.push({ k, w: wStr(s), warm: !!s.warm, sup: mixed && Array.isArray(s.sup) ? s.sup : [], sets: [s] });
+      if (g && g.k === k) g.sets.push(s); else groups.push({ k, w: wStr(s), warm: !!s.warm, drop: !!s.drop, sup: mixed && Array.isArray(s.sup) ? s.sup : [], sets: [s] });
     });
-    return groups.map((g) => `<span class="${g.warm ? 'warm' : ''}">${g.w ? esc(g.w) + ' × ' : ''}${g.sets.map((s) => esc(repStr(s))).join(', ')}${g.warm ? ' (warm-up)' : ''}${g.sup.length ? ` <span class="sup-tag">${g.sup.map((k) => esc(SUPPORT_LABEL[k] || k)).join(' + ')}</span>` : ''}</span>`).join('  ·  ');
+    return groups.map((g) => `<span class="${g.warm ? 'warm' : ''}">${g.w ? esc(g.w) + ' × ' : ''}${g.sets.map((s) => esc(repStr(s))).join(', ')}${g.warm ? ' (warm-up)' : ''}${g.drop ? ' (drop set)' : ''}${g.sup.length ? ` <span class="sup-tag">${g.sup.map((k) => esc(SUPPORT_LABEL[k] || k)).join(' + ')}</span>` : ''}</span>`).join('  ·  ');
   }
   function setsToText(sets) {
     const out = []; let lastW = null;
@@ -63,6 +63,7 @@
       // also the copy kept in localStorage when this browser has no IndexedDB, and what is in memory
       try { Object.keys(localStorage).filter((k) => k.startsWith(dbName + ':')).forEach((k) => localStorage.removeItem(k)); } catch (e) { /* storage blocked */ }
       Object.keys(mem).forEach((k) => { delete mem[k]; });
+      try { indexedDB.deleteDatabase(dbName + '-photos'); } catch (e) { /* no IndexedDB: there are no photos either */ } // progress photos (measure.js)
       return new Promise((resolve) => {
         try { if (idb) idb.close(); idb = null; const r = indexedDB.deleteDatabase(dbName); r.onsuccess = r.onerror = r.onblocked = () => resolve(); } catch (e) { resolve(); }
       });
@@ -96,7 +97,7 @@
   }
 
   /* ---------- state ---------- */
-  const S = { sessions: [], aliases: {}, names: {}, deleted: {}, metaTime: 0, prefs: { always: ['Wrist curls'], support: { straps: false, wraps: false } }, G: new Map(), byDate: new Map(), fromSeed: false };
+  const S = { sessions: [], aliases: {}, names: {}, deleted: {}, metaTime: 0, food: {}, body: {}, prefs: { always: ['Wrist curls'], support: { straps: false, wraps: false } }, G: new Map(), byDate: new Map(), fromSeed: false };
   const hooks = { changed: null, unsaved: null }; // cloud sync listens to changed; app.js warns on unsaved
 
   const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -118,6 +119,7 @@
     S.deleted = (await DB.get('deleted')) || {};
     S.metaTime = (await DB.get('metaTime')) || 0;
     const pr = await DB.get('prefs'); if (pr) S.prefs = Object.assign(S.prefs, pr);
+    for (const k of DAYMAPS) S[k] = (await DB.get(k)) || {};
     primeSigs();
     rebuild();
   }
@@ -141,9 +143,18 @@
   }
   const savePrefs = async () => { await saveMeta(); notify(); };
   const saveAliases = async () => { await saveMeta(); rebuild(); notify(); };
+  /* day records kept apart from the workouts: what you ate (food) and your body measurements (body), one record per day.
+     Like a workout day, the newest edit of a day wins when two phones meet; an emptied day is kept (empty) so it wins too. */
+  const DAYMAPS = ['food', 'body'];
+  async function saveDay(kind, date, rec) {
+    if (!DAYMAPS.includes(kind) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('bad day record');
+    S[kind][date] = Object.assign({}, rec, { mtime: Date.now() });
+    await DB.set(kind, S[kind]);
+    notify();
+  }
 
   /* ---------- cloud merge (used by cloud.js) ---------- */
-  const snapshot = () => ({ v: 1, sessions: S.sessions, deleted: S.deleted, aliases: S.aliases, names: S.names, prefs: S.prefs, metaTime: S.metaTime });
+  const snapshot = () => ({ v: 1, sessions: S.sessions, deleted: S.deleted, aliases: S.aliases, names: S.names, prefs: S.prefs, metaTime: S.metaTime, food: S.food, body: S.body });
   /* data from outside this phone (the cloud copy, a backup file) is checked before it is used: days need a real date, and
      the fields the screens show as they are (units, straps and wraps, minutes, numbers) may only hold what the app itself
      writes. So a doctored copy can never put its own markup (a fake "sign in again" link) into the app. */
@@ -151,6 +162,27 @@
   const SUPS = new Set(['straps', 'wraps']);
   const isNum = (v) => typeof v === 'number' && isFinite(v);
   const toNum = (v) => (isNum(v) ? v : typeof v === 'string' && v.trim() !== '' && isFinite(+v) ? +v : null);
+  const MEALS = ['breakfast', 'lunch', 'dinner', 'snacks'];
+  const BODY_KEYS = ['kg', 'fat', 'waist', 'chest', 'arm', 'thigh', 'hips', 'neck'];
+  const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
+  const amt = (v) => { const x = toNum(v); return x != null && x >= 0 && x < 100000 ? Math.round(x * 10) / 10 : 0; };
+  function cleanFood(x) { // a food of your own: per serving
+    if (!x || typeof x !== 'object' || !str(x.name, 80).trim()) return null;
+    return { id: str(x.id, 40) || 'own-' + Math.random().toString(36).slice(2, 9), name: str(x.name, 80).trim(), serving: str(x.serving, 40), g: amt(x.g), kcal: amt(x.kcal), p: amt(x.p), c: amt(x.c), f: amt(x.f) };
+  }
+  function cleanRoutine(x) { // a saved workout to start again: { id, name, folder, items: [{ name, sets, ss }] }
+    if (!x || typeof x !== 'object' || !str(x.name, 60).trim() || !Array.isArray(x.items)) return null;
+    const items = x.items.filter((i) => i && str(i.name, 80).trim()).slice(0, 40).map((i) => {
+      const n = toNum(i.sets), o = { name: str(i.name, 80).trim(), sets: n != null && n >= 1 && n <= 20 ? Math.round(n) : 3 };
+      if (typeof i.ss === 'string' && /^[A-Z]$/.test(i.ss)) o.ss = i.ss;
+      return o;
+    });
+    return items.length ? { id: str(x.id, 40) || 'r-' + Math.random().toString(36).slice(2, 9), name: str(x.name, 60).trim(), folder: str(x.folder, 40).trim(), items } : null;
+  }
+  function cleanEntry(x) { // one food eaten: the amounts are already worked out for what was eaten
+    if (!x || typeof x !== 'object' || !str(x.name, 80).trim()) return null;
+    return { id: str(x.id, 40), food: str(x.food, 40), meal: MEALS.includes(x.meal) ? x.meal : 'snacks', name: str(x.name, 80).trim(), qty: amt(x.qty), unit: str(x.unit, 40), g: amt(x.g), kcal: amt(x.kcal), p: amt(x.p), c: amt(x.c), f: amt(x.f) };
+  }
   function cleanBlob(b) {
     if (!b || typeof b !== 'object') return b;
     const out = clone(b);
@@ -163,12 +195,15 @@
         s.exercises.forEach((e) => {
           if (e.unit != null && !UNITS.has(e.unit)) delete e.unit;
           if ('minutes' in e && e.minutes != null && !isNum(e.minutes)) e.minutes = toNum(e.minutes);
+          if ('ss' in e && !(typeof e.ss === 'string' && /^[A-Z]$/.test(e.ss))) delete e.ss;
           e.sets = e.sets.filter((x) => x && typeof x === 'object');
           e.sets.forEach((x) => {
             if (x.u != null && !UNITS.has(x.u)) x.u = null;
             if ('w' in x && x.w != null && !isNum(x.w)) x.w = toNum(x.w);
             if ('r' in x && x.r != null && !isNum(x.r)) x.r = toNum(x.r);
             if ('sup' in x) { if (Array.isArray(x.sup)) x.sup = x.sup.filter((k) => SUPS.has(k)); else delete x.sup; }
+            if ('rpe' in x) { x.rpe = toNum(x.rpe); if (x.rpe == null || x.rpe < 1 || x.rpe > 10) delete x.rpe; }
+            if ('drop' in x && x.drop !== true) delete x.drop;
           });
         });
       });
@@ -183,6 +218,29 @@
       if (pf.name != null && typeof pf.name !== 'string') pf.name = '';
     }
     if (out.prefs && out.prefs.defaultUnit != null && !UNITS.has(out.prefs.defaultUnit)) out.prefs.defaultUnit = 'kg';
+    if (pf && typeof pf === 'object' && pf.sex != null && pf.sex !== 'm' && pf.sex !== 'f') delete pf.sex;
+    const dt = out.prefs && out.prefs.diet;
+    if (dt != null) {
+      if (typeof dt !== 'object') delete out.prefs.diet;
+      else {
+        if (!['lose', 'keep', 'gain'].includes(dt.goal)) dt.goal = 'keep';
+        ['pace', 'kcal', 'protein'].forEach((k) => { if (dt[k] != null) { dt[k] = toNum(dt[k]); if (dt[k] != null && (dt[k] < 0 || dt[k] > 20000)) dt[k] = null; } });
+      }
+    }
+    if (out.prefs && out.prefs.rest != null) { const r = out.prefs.rest; out.prefs.rest = {}; if (r && typeof r === 'object') Object.keys(r).slice(0, 1000).forEach((k) => { const v = toNum(r[k]); if (v != null && v >= 10 && v <= 900) out.prefs.rest[k] = Math.round(v); }); }
+    if (out.prefs && out.prefs.bar != null) { const v = toNum(out.prefs.bar); if (v == null || v < 5 || v > 30) delete out.prefs.bar; else out.prefs.bar = v; }
+    if (out.prefs && out.prefs.routines != null) out.prefs.routines = Array.isArray(out.prefs.routines) ? out.prefs.routines.map(cleanRoutine).filter(Boolean).slice(0, 300) : [];
+    if (out.prefs && out.prefs.folders != null) out.prefs.folders = Array.isArray(out.prefs.folders) ? out.prefs.folders.filter((f) => typeof f === 'string' && f.trim()).map((f) => f.trim().slice(0, 40)).slice(0, 50) : [];
+    if (out.prefs && out.prefs.foods != null) out.prefs.foods = Array.isArray(out.prefs.foods) ? out.prefs.foods.map(cleanFood).filter(Boolean).slice(0, 2000) : [];
+    // food: { day: { items: [{ id, meal, name, g, qty, unit, kcal, p, c, f }], mtime } }; body: { day: { kg, waist, ..., mtime } }
+    const days = (m, each) => {
+      if (!m || typeof m !== 'object' || Array.isArray(m)) return {};
+      const o = {};
+      Object.keys(m).forEach((d) => { const r = m[d]; if (/^\d{4}-\d{2}-\d{2}$/.test(d) && r && typeof r === 'object' && isNum(r.mtime)) { const c = each(r); if (c) o[d] = Object.assign(c, { mtime: r.mtime }); } });
+      return o;
+    };
+    if ('food' in out) out.food = days(out.food, (r) => ({ items: (Array.isArray(r.items) ? r.items : []).map(cleanEntry).filter(Boolean).slice(0, 200) }));
+    if ('body' in out) out.body = days(out.body, (r) => { const o = {}; BODY_KEYS.forEach((k) => { const v = toNum(r[k]); if (v != null && v > 0 && v < 1000) o[k] = v; }); return o; });
     return out;
   }
   /* combine this device's data with the cloud copy: newest edit of each day wins, deletions are remembered */
@@ -201,8 +259,14 @@
       sessions.push(pick);
     });
     const useLocalMeta = (S.metaTime || 0) >= (cloud.metaTime || 0);
+    const dayMaps = {};
+    DAYMAPS.forEach((k) => {
+      const a = S[k] || {}, b = cloud[k] || {}, m = {};
+      new Set([...Object.keys(a), ...Object.keys(b)]).forEach((d) => { m[d] = !b[d] || (a[d] && (a[d].mtime || 0) >= (b[d].mtime || 0)) ? a[d] : b[d]; });
+      dayMaps[k] = m;
+    });
     return clone({
-      v: 1, sessions, deleted,
+      v: 1, sessions, deleted, ...dayMaps,
       aliases: useLocalMeta ? S.aliases : (cloud.aliases || {}),
       names: useLocalMeta ? S.names : (cloud.names || {}),
       prefs: useLocalMeta ? S.prefs : Object.assign({}, S.prefs, cloud.prefs || {}),
@@ -212,8 +276,9 @@
   async function applyBlob(b) {
     S.sessions = b.sessions; S.deleted = b.deleted || {}; S.aliases = b.aliases || {}; S.names = b.names || {};
     S.prefs = Object.assign(S.prefs, b.prefs || {}); S.metaTime = b.metaTime || 0;
+    DAYMAPS.forEach((k) => { S[k] = b[k] || {}; });
     primeSigs();
-    await Promise.all([DB.set('sessions', S.sessions), DB.set('deleted', S.deleted), DB.set('aliases', S.aliases), DB.set('names', S.names), DB.set('prefs', S.prefs), DB.set('metaTime', S.metaTime)]);
+    await Promise.all([DB.set('sessions', S.sessions), DB.set('deleted', S.deleted), DB.set('aliases', S.aliases), DB.set('names', S.names), DB.set('prefs', S.prefs), DB.set('metaTime', S.metaTime), ...DAYMAPS.map((k) => DB.set(k, S[k]))]);
     rebuild();
   }
 
@@ -956,7 +1021,7 @@
     MUSCLES, SMALL_MUSCLES, muscleOf, muscleLast, exercisesFor, suggestFor, LIBRARY, defaultUnitFor, addLibrary,
     P, esc, num, fmtDate, fmtDay, parseISO, isoOf, todayISO, daysBetween, addDays, weekStart, MONTHS,
     wStr, repStr, fmtSets, setsToText,
-    S, DB, hooks, snapshot, cleanBlob, mergeBlob, applyBlob, load, saveSessions, saveAliases, rebuild, canon, keyOf, groupsSorted, lastPerformance, mergeSuggestions,
+    S, DB, hooks, snapshot, cleanBlob, mergeBlob, applyBlob, load, saveSessions, saveDay, MEALS, BODY_KEYS, cleanFood, cleanRoutine, saveAliases, rebuild, canon, keyOf, groupsSorted, lastPerformance, mergeSuggestions,
     dashboard, lineChart, barChart, heatmap, sparkline, readZipJson, importKeepTexts, clone,
   };
 })();

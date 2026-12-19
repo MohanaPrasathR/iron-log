@@ -27,6 +27,17 @@ async function newPerson() {
   try {
     await b.size(390, 844); await b.open('index.html#/today');
     ok((await b.js('return location.hash')).startsWith('#/welcome'), 'opens on the welcome steps');
+    // About you: age, weight and height start empty, with no example numbers that look like answers
+    await b.js(`location.hash = '#/welcome/1'; await new Promise((r) => setTimeout(r, 400));`);
+    ok(await b.js(`return ['#w-age', '#w-w', '#w-cm'].every((s) => { const e = document.querySelector(s); return e && e.value === '' && !e.placeholder; })`), 'age, weight and height start empty');
+    // Your training: 1 to 7 days; 1 day is one full-body workout, 2 days upper and lower
+    await b.js(`location.hash = '#/welcome/2'; await new Promise((r) => setTimeout(r, 400));`);
+    ok((await b.js(`return [...document.querySelectorAll('[data-group="days"] [data-v]')].map((x) => x.dataset.v).join()`)) === '1,2,3,4,5,6,7', 'you can pick 1 to 7 days a week');
+    const week = (days, level) => b.js(`const p = Body.buildPlan({ days: ${days}, minutes: 60, level: '${level}', type: 'meso' }); return p.days.map((x) => x.name).join(' / ')`);
+    ok(await week(1, 'beginner') === 'Full body', '1 day a week is a full-body workout', await week(1, 'beginner'));
+    ok(await week(2, 'intermediate') === 'Upper body / Lower body', '2 days a week are upper and lower', await week(2, 'intermediate'));
+    ok(await week(4, 'intermediate') === 'Upper body / Lower body / Upper body / Lower body' && await week(6, 'advanced') === 'Push / Pull / Legs / Push / Pull / Legs', 'more days split the body further');
+    await b.js(`location.hash = '#/welcome/0'; await new Promise((r) => setTimeout(r, 400));`);
     await t.click('[data-act="wskip"]', 300); await b.until(`document.querySelector('.home .map')`);
     ok(await t.has('.home .map'), 'Home shows the recovery map');
     ok((await t.text('.h-head h1')).toUpperCase().includes('TRAIN'), 'and invites you to train', await t.text('.h-head h1'));
@@ -77,6 +88,12 @@ async function regular() {
     await t.click('[data-act="selclear"]');
 
     await t.click('[data-act="usepred"]', 600);
+    // how to do it: the exercise being done (an incline press) has a demo of the 3D athlete; closing it frees the 3D
+    ok(await t.has('.item.is-cur [data-act="howto"]'), 'the exercise being done offers a How to demo');
+    await t.click('.item.is-cur [data-act="howto"]', 300);
+    ok(await b.until(`document.querySelector('#form3d.ready, #form3d.off')`, 15000) && (await t.text('#modal h2')) === 'Incline press' && (await b.js(`return document.querySelectorAll('.form-cues li').length`)) === 4, 'it opens with the demo, what it works and the form cues', await t.text('#modal h2'));
+    await t.click('#modal [data-x]', 300);
+    ok(await b.js(`return !document.querySelector('#modal canvas') && document.querySelector('#modal').hidden`), 'and closing it takes the 3D away');
     let p = await t.plan();
     ok(p.items.length === 5 && p.active && p.t0 > 0, 'Start opens the workout with its 5 exercises');
     ok((await t.text('.item.is-cur [data-s="0"] .qp')) === `${p.items[0].sets[0].pw} × ${p.items[0].sets[0].pr}`, 'Previous shows last time’s set', await t.text('.item.is-cur [data-s="0"] .qp'));
@@ -363,13 +380,20 @@ async function cloud() {
     const real = window.fetch.bind(window), L = localStorage, J = (s, o) => new Response(s === 204 ? null : JSON.stringify(o === undefined ? null : o), { status: s });
     window.fetch = async (u, o = {}) => {
       const url = String((u && u.url) || u), k = url.indexOf('.supabase.co'); if (k < 0) return real(u, o);
-      const p = url.slice(k + 12), m = o.method || 'GET'; L.setItem('fake:calls', (L.getItem('fake:calls') || '') + m + ' ' + p.split('?')[0] + '\\n');
+      const p = url.slice(k + 12), m = o.method || 'GET', sel = (p.match(/select=([a-z_,]*)/) || [])[1];
+      L.setItem('fake:calls', (L.getItem('fake:calls') || '') + m + ' ' + p.split('?')[0] + (sel ? '?' + sel : '') + '\\n');
       if (L.getItem('fake:down')) throw new TypeError('Failed to fetch');
       if (p.startsWith('/auth/v1/otp')) return L.getItem('fake:nophone') ? J(400, { error_code: 'phone_provider_disabled', msg: 'Unsupported phone provider' }) : J(200, {});
       if (p.startsWith('/auth/v1/verify')) return JSON.parse(o.body).token === '123456' ? J(200, ${JSON.stringify(session)}) : J(403, { error_code: 'otp_expired', msg: 'Token has expired or is invalid' });
       if (p.startsWith('/auth/v1/token')) return L.getItem('fake:revoked') ? J(400, { error: 'invalid_grant' }) : J(200, ${JSON.stringify(session)});
       if (p.startsWith('/auth/v1/logout')) return J(204);
-      if (p.startsWith('/rest/v1/user_data')) { if (m === 'GET') { const d = L.getItem('fake:db'); return J(200, d ? [{ data: JSON.parse(d) }] : []); } L.setItem('fake:db', JSON.stringify(JSON.parse(o.body).data)); return J(201); }
+      if (p.startsWith('/rest/v1/user_data')) {
+        // like the real table: the row's updated_at is what was last saved; a test that edits fake:db by hand plays another phone, so it changes too
+        const at = () => { const d = L.getItem('fake:db'); if (d && d !== L.getItem('fake:atdb')) { const n = +(L.getItem('fake:n') || 0) + 1; L.setItem('fake:n', String(n)); L.setItem('fake:at', new Date(Date.now() + n).toISOString()); L.setItem('fake:atdb', d); } return L.getItem('fake:at'); };
+        if (m === 'GET') { const d = L.getItem('fake:db'); return J(200, !d ? [] : sel === 'updated_at' ? [{ updated_at: at() }] : [{ data: JSON.parse(d), updated_at: at() }]); }
+        const body = JSON.parse(o.body), d = JSON.stringify(body.data); L.setItem('fake:db', d); L.setItem('fake:atdb', d); L.setItem('fake:at', body.updated_at);
+        return /representation/.test((o.headers || {}).Prefer || '') ? J(201, [{ updated_at: body.updated_at }]) : J(201);
+      }
       if (p.startsWith('/rest/v1/rpc/delete_my_account')) { L.removeItem('fake:db'); return J(204); }
       return J(404, {});
     };
@@ -404,6 +428,13 @@ async function cloud() {
     d.sessions[2].label = 'From the other phone'; d.sessions[2].mtime = later; d.sessions = d.sessions.filter((s) => s.date !== c); d.deleted[c] = later;
     await put('fake:db', JSON.stringify(d)); await b.js(`window.Cloud.sync(); await new Promise((r) => setTimeout(r, 700));`);
     ok(await b.js(`return Core.S.byDate.get('${a}').label === 'From the other phone' && !Core.S.byDate.get('${c}')`), 'changes from another phone arrive, deletions too');
+    // the whole backup only travels when it has to: with nothing new, a sync just asks when the cloud copy last changed
+    await put('fake:calls', ''); await b.js(`await window.Cloud.sync(); await window.Cloud.sync();`);
+    let calls = await b.js(`return localStorage.getItem('fake:calls')`);
+    ok(calls === 'GET /rest/v1/user_data?updated_at\nGET /rest/v1/user_data?updated_at\n', 'with nothing new on either side, a sync downloads and sends nothing', calls);
+    await put('fake:calls', ''); await b.js(`Core.S.prefs.smokeMark = 7; await window.Cloud.sync();`);
+    calls = await b.js(`return localStorage.getItem('fake:calls')`);
+    ok(/POST \/rest\/v1\/user_data/.test(calls) && !/\?data/.test(calls) && (await db()).prefs.smokeMark === 7, 'a change made here is sent without downloading the backup first', calls);
     // a doctored cloud copy: markup in the fields the screens show as they are
     const e = await db(), x = e.sessions[1], evil = '<img src=x id=pwn>';
     x.mtime = later + 1000; x.mins = '<b id=pwn2>9</b>'; x.exercises[0].unit = evil; x.exercises[0].sets.forEach((q) => { q.sup = ['straps', evil]; q.u = evil; });
@@ -523,7 +554,155 @@ async function launchAnimation() {
   } finally { await x.close(); }
 }
 
+async function diet() {
+  console.log('\nDiet');
+  const b = await launch({ weeks: 2, port: 5397, debug: 9397 }); const t = tools(b);
+  const run = (code) => b.js(code), food = (d) => b.js(`return (Core.S.food['${d}'] || { items: [] }).items`);
+  try {
+    await b.size(390, 844); await b.open('index.html#/today');
+    const today = await run('return Core.todayISO()'), yday = await run(`return Core.addDays('${today}', -1)`);
+    ok(await t.has('.d-card a[href="#/diet"]'), 'Today has a food card that opens Diet');
+    // yesterday's food, to copy
+    await run(`await Core.saveDay('food', '${yday}', { items: [{ id: 'y1', food: 'usda:173904', meal: 'breakfast', name: 'Oats, dry', qty: 80, unit: 'g', g: 80, kcal: 303.2, p: 10.6, c: 54.2, f: 5.2 }] });`);
+    await run(`location.hash = '#/diet'; await new Promise((r) => setTimeout(r, 400));`);
+    ok(await t.has('.diet [data-act="target"]') && /Set my target/i.test(await t.text('.d-sum')), 'Diet asks for a target first');
+    await t.click('.diet [data-act="copy"]', 400);
+    ok((await food(today)).length === 1 && (await food(today))[0].name === 'Oats, dry', "Copy yesterday's food copies it to today");
+    // the target: a 28-year-old man, 75 kg, 175 cm, building muscle at 0.25 kg a week
+    await t.click('.diet [data-act="target"]', 300);
+    await t.click('#modal [data-ok]', 200);
+    ok(/male or female/.test(await t.text('#dt-msg')), 'the target form says what is missing');
+    await run(`const m = document.querySelector('#modal'); m.querySelector('[data-seg="sex"] [data-v="m"]').click(); m.querySelector('#dt-age').value = '28'; m.querySelector('#dt-kg').value = '75'; m.querySelector('#dt-cm').value = '175'; m.querySelector('[data-seg="goal"] [data-v="gain"]').click(); m.querySelector('[data-ok]').click(); await new Promise((r) => setTimeout(r, 400));`);
+    const tg = await run('return Diet.target()'), pf = await run('return Core.S.prefs.profile'), act = await run(`return Diet.activity(${pf.days == null ? 'null' : pf.days}, ${pf.minutes || 'null'})`);
+    const want = Math.round(((10 * 75 + 6.25 * 175 - 5 * 28 + 5) * act + 275) / 10) * 10;
+    ok(tg.kcal === want && tg.protein === 135 && tg.fat === Math.round((want * 0.27) / 9), 'the target is Mifflin-St Jeor times the training level, plus a little to gain, and 1.8 g protein a kg', [tg, want]);
+    // add three large eggs to breakfast from the food list
+    await t.click('.diet [data-act="add"][data-meal="breakfast"]', 200);
+    ok(await b.until(`document.querySelectorAll('#d-res .d-food').length > 20`, 8000), 'the food list loads, with common foods first');
+    await t.type('#d-q', 'egg'); await wait(300);
+    await run(`[...document.querySelectorAll('#d-res .d-food')].find((x) => x.querySelector('b').textContent === 'Egg, whole').click(); await new Promise((r) => setTimeout(r, 200));`);
+    ok(/1 large \(50 g\)/.test(await run(`const s = document.querySelector('#d-unit'); return s.options[s.selectedIndex].text`)), 'a food starts in its usual portion');
+    await t.type('#d-qty', '3'); await t.click('#modal [data-ok]', 300);
+    const egg = (await food(today)).find((x) => x.name === 'Egg, whole');
+    ok(egg && egg.g === 150 && Math.abs(egg.kcal - 214.5) < 0.2 && Math.abs(egg.p - 18.9) < 0.2, '3 large eggs are 150 g, 215 kcal, 18.9 g protein', egg);
+    // a food of your own, per serving
+    await t.click('.diet [data-act="add"][data-meal="lunch"]', 300); await t.click('#modal [data-new]', 200);
+    await run(`const s = (id, v) => { document.querySelector('#modal ' + id).value = v; }; s('#of-name', 'Roti'); s('#of-serv', '1 roti'); s('#of-g', '40'); s('#of-kcal', '120'); s('#of-p', '3.5'); s('#of-c', '18'); s('#of-f', '3.7'); document.querySelector('#modal [data-ok]').click(); await new Promise((r) => setTimeout(r, 300));`);
+    await t.type('#d-qty', '2'); await t.click('#modal [data-ok]', 300);
+    const roti = (await food(today)).find((x) => x.name === 'Roti');
+    ok(roti && roti.kcal === 240 && roti.g === 80 && (await run('return Core.S.prefs.foods.length')) === 1, 'your own food is saved and logged per serving', roti);
+    const left = want - Math.round((await food(today)).reduce((a, x) => a + x.kcal, 0));
+    ok((await t.text('.d-ring-n b')).replace(/,/g, '') === String(left) && /2 roti · 80 g/.test(await t.text('.d-meal[aria-label="Lunch"]')), 'the screen shows what is left and each food in its meal', [await t.text('.d-ring-n b'), left]);
+    // remove, then Undo
+    await run(`document.querySelector('.d-meal[aria-label="Lunch"] .d-item').click(); await new Promise((r) => setTimeout(r, 300));`);
+    await t.click('#modal [data-del]', 300);
+    ok(!(await food(today)).some((x) => x.name === 'Roti'), 'a food can be removed');
+    await t.toastAct(); await wait(300);
+    ok((await food(today)).some((x) => x.name === 'Roti'), 'and Undo brings it back');
+    // two phones: the newer edit of a day wins; markup from a doctored copy never reaches the screen
+    const merged = await run(`const later = Date.now() + 60000, old = 5; const cloud = Object.assign(Core.clone(Core.snapshot()), { food: { '${yday}': { items: [{ id: 'z', meal: 'nope', name: '<img src=x id=pwn6>', qty: 1, unit: 'g', kcal: '50', p: 1, c: 1, f: 1 }], mtime: later }, '${today}': { items: [], mtime: old } } });
+      const m = Core.mergeBlob(cloud); await Core.applyBlob(m); return { y: m.food['${yday}'].items, t: m.food['${today}'].items.length };`);
+    ok(merged.y.length === 1 && merged.y[0].meal === 'snacks' && merged.y[0].kcal === 50 && merged.t >= 3, 'a newer day from another phone wins, an older one does not; its fields are checked', merged);
+    await run(`location.hash = '#/diet/${yday}'; await new Promise((r) => setTimeout(r, 400));`);
+    ok(!(await t.has('#pwn6')) && /<img/.test(await t.text('.d-meal[aria-label="Snacks"]')), 'a food name with markup shows as text');
+
+    // Body: measurements over time, the newest weight goes into the profile, photos stay on this phone
+    await run(`location.hash = '#/home'; await new Promise((r) => setTimeout(r, 400));`);
+    ok(await t.has('a.b-card[href="#/measure"]'), 'Progress has a Body card');
+    const log = (d, kg, waist) => run(`document.querySelector('[data-act="log"]').click(); await new Promise((r) => setTimeout(r, 250));
+      const dt = document.querySelector('#b-date'); if (dt.value !== '${d}') { dt.value = '${d}'; dt.dispatchEvent(new Event('change', { bubbles: true })); await new Promise((r) => setTimeout(r, 250)); }
+      const m = document.querySelector('#modal'); m.querySelector('#b-kg').value = '${kg}'; m.querySelector('#b-waist').value = '${waist}'; m.querySelector('[data-ok]').click(); await new Promise((r) => setTimeout(r, 350));`);
+    await run(`location.hash = '#/measure'; await new Promise((r) => setTimeout(r, 400));`);
+    await log(await run(`return Core.addDays('${today}', -30)`), '77.2', '86'); await log(today, '75.1', '83.5');
+    ok((await run('return Core.S.prefs.profile.kg')) === 75.1 && (await run('return Diet.target().protein')) === 135, 'the newest body weight becomes your weight, and the diet target follows it');
+    ok(/75\.1 kg/.test(await t.text('.b-tile[data-f="kg"]')) && /-2\.1/.test(await t.text('.b-tile[data-f="kg"]')) && await t.has('#b-chart svg'), 'Body shows the latest numbers, the change and a chart');
+    await run(`document.querySelector('[data-act="log"]').click(); await new Promise((r) => setTimeout(r, 250)); document.querySelector('#b-kg').value = '7'; document.querySelector('#modal [data-ok]').click(); await new Promise((r) => setTimeout(r, 200));`);
+    ok(/body weight/i.test(await t.text('#b-msg')), 'a weight that cannot be right is questioned'); await run(`document.querySelector('#modal [data-x]').click();`);
+    // a photo from the camera, made smaller, kept on this phone
+    await run(`const c = document.createElement('canvas'); c.width = 3000; c.height = 4000; c.getContext('2d').fillRect(0, 0, 3000, 4000);
+      const f = new File([await new Promise((r) => c.toBlob(r, 'image/png'))], 'p.png', { type: 'image/png' }), dt = new DataTransfer(); dt.items.add(f);
+      const inp = document.querySelector('#b-file'); inp.files = dt.files; inp.dispatchEvent(new Event('change', { bubbles: true })); await new Promise((r) => setTimeout(r, 1500));`);
+    ok(await b.until(`document.querySelector('.b-photo img') && document.querySelector('.b-photo img').naturalWidth === 960`, 4000), 'a progress photo is saved on the phone, at most 1280 px');
+    ok(!/b-photo|blob|photo/i.test(JSON.stringify(await run('return Object.keys(Core.snapshot())'))), 'photos are not part of the backup');
+    await run(`await Core.DB.wipe(); await new Promise((r) => setTimeout(r, 300));`);
+    ok(!(await run(`return (await indexedDB.databases()).some((x) => /-photos$/.test(x.name))`)), 'signing out removes the photos too');
+    const errs = b.errors.filter((e) => !/Failed to load resource/.test(e)); ok(!errs.length, 'no errors', errs);
+  } finally { await b.close(); }
+}
+
+async function extras() {
+  console.log('\nRPE, drop sets, supersets, rest per exercise, plates and routines');
+  const b = await launch({ weeks: 20, port: 5398, debug: 9398 }); const t = tools(b);
+  const run = (code) => b.js(code), plan = () => b.js(`return JSON.parse(localStorage.getItem('iron-log:plan'))`);
+  const tap = (sel, ms = 300) => run(`document.querySelector(${JSON.stringify(sel)}).click(); await new Promise((r) => setTimeout(r, ${ms}));`);
+  try {
+    await b.size(390, 844); await b.open('index.html#/today');
+    await tap('[data-act="usepred"]', 600);
+    // RPE and drop set on the first set
+    await run(`const s = document.querySelector('.item.is-cur select[data-f="rpe"]'); s.value = '8'; s.dispatchEvent(new Event('change', { bubbles: true })); await new Promise((r) => setTimeout(r, 300));`);
+    await tap('.item.is-cur [data-act="sdrop"]');
+    let p = await plan();
+    ok(p.items[0].sets[0].rpe === 8 && p.items[0].sets[0].drop === true, 'a set can have an RPE and be a drop set', p.items[0].sets[0]);
+    // the rest for this exercise
+    await tap('.item.is-cur [data-act="rest"]'); await tap('#modal .rest-grid [data-v="120"]');
+    const key = await run(`return Core.keyOf(${JSON.stringify(p.items[0].name)})`);
+    ok((await run(`return Core.S.prefs.rest[${JSON.stringify(key)}]`)) === 120 && /Rest 2 min/.test(await t.text('.item.is-cur [data-act="rest"]')), 'each exercise can have its own rest');
+    await run(`const c = document.querySelector('.item.is-cur [data-s="0"] input[data-f="done"]'); c.click(); await new Promise((r) => setTimeout(r, 400));`);
+    ok(/aim for 2:00/.test(await t.text('#rb-label')), 'ticking a set starts the rest for that exercise', await t.text('#rb-label'));
+    // a superset: the second exercise with the third; after a set of the first of them comes the partner, not a rest
+    await run(`document.querySelector('.item[data-i="1"] [data-act="itemmenu"]').click(); await new Promise((r) => setTimeout(r, 250)); document.querySelector('#modal [data-m="ss"]').click(); await new Promise((r) => setTimeout(r, 300));`);
+    p = await plan();
+    ok(p.items[1].ss === 'A' && p.items[2].ss === 'A' && await t.has('.item[data-i="1"].in-ss'), 'two exercises can be a superset', [p.items[1].ss, p.items[2].ss]);
+    await run(`localStorage.setItem('lastset:rest', JSON.stringify({ run: false, t0: Date.now(), acc: 0, goal: 0 }));`);
+    await tap('.item[data-i="1"] [data-act="openitem"]', 300);
+    await run(`document.querySelector('.item[data-i="1"] [data-s="0"] input[data-f="done"]').click(); await new Promise((r) => setTimeout(r, 400));`);
+    ok(/Superset: now/.test(await t.text('#toast')), 'after a set of the first, it says the partner is next instead of resting', await t.text('#toast'));
+    // plates for a barbell set
+    await tap('[data-act="addx"]', 300); await t.type('#add-q', 'Barbell bench press'); await wait(300);
+    await run(`[...document.querySelectorAll('#add-list .add-row')].find((x) => /bench press/i.test(x.textContent)).click(); await new Promise((r) => setTimeout(r, 300)); document.querySelector('#modal [data-x]').click(); await new Promise((r) => setTimeout(r, 300));`);
+    p = await plan(); const bi = p.items.length - 1;
+    await run(`const it = document.querySelector('.item[data-i="${bi}"]'); if (it.querySelector('[data-act="openitem"]')) { it.querySelector('[data-act="openitem"]').click(); await new Promise((r) => setTimeout(r, 300)); }
+      const u = document.querySelector('.item[data-i="${bi}"] select[data-f="unit"]'); u.value = 'bb'; u.dispatchEvent(new Event('change', { bubbles: true })); await new Promise((r) => setTimeout(r, 300));
+      const w = document.querySelector('.item[data-i="${bi}"] [data-s="0"] input[data-f="w"]'); w.value = '82.5'; w.dispatchEvent(new Event('input', { bubbles: true }));
+      const row = document.querySelector('.item[data-i="${bi}"] [data-s="0"] [data-act="openrow"]'); if (!document.querySelector('.item[data-i="${bi}"] [data-s="0"] [data-act="plates"]')) { row.click(); await new Promise((r) => setTimeout(r, 300)); }`);
+    await tap(`.item[data-i="${bi}"] [data-s="0"] [data-act="plates"]`);
+    ok(/Each side: 25 \+ 5 \+ 1\.25 kg/.test(await t.text('#modal')), 'the plate calculator: 82.5 kg is 25 + 5 + 1.25 on each side of a 20 kg bar', await t.text('#pl-out'));
+    await tap('#pl-bar [data-v="15"]', 200);
+    ok(/Each side: 25 \+ 5 \+ 2\.5 \+ 1\.25 kg/.test(await t.text('#pl-out')) && (await run('return Core.S.prefs.bar')) === 15, 'and with a 15 kg bar, which it remembers', await t.text('#pl-out'));
+    await tap('#modal [data-x]');
+    // save as a routine, in a new folder
+    await tap('[data-act="saveroutine"]');
+    await run(`const m = document.querySelector('#modal'); m.querySelector('#rs-name').value = 'Push A'; const f = m.querySelector('#rs-folder'); f.value = '__new'; f.dispatchEvent(new Event('change')); m.querySelector('#rs-new').value = 'PPL'; m.querySelector('[data-ok]').click(); await new Promise((r) => setTimeout(r, 400));`);
+    const rt = await run('return Core.S.prefs.routines');
+    ok(rt.length === 1 && rt[0].name === 'Push A' && rt[0].folder === 'PPL' && rt[0].items.length === p.items.length && rt[0].items[1].ss === 'A' && rt[0].items[0].sets === 4, 'a workout can be saved as a routine, in a folder', rt);
+    // finish: RPE, drop sets and supersets are kept
+    await run(`document.querySelector('[data-act="finish"]').click(); await new Promise((r) => setTimeout(r, 300)); const ok = document.querySelector('#modal [data-ok]'); if (ok) ok.click(); await new Promise((r) => setTimeout(r, 700)); const x = document.querySelector('#modal [data-x]'); if (x) x.click();`);
+    const day = await run(`return Core.S.byDate.get(Core.todayISO())`);
+    const e0 = day && day.exercises.find((e) => e.sets.some((s) => s.rpe));
+    ok(e0 && e0.sets[0].rpe === 8 && e0.sets[0].drop === true && day.exercises.some((e) => e.ss === 'A'), 'the saved workout keeps RPE, drop sets and the superset', day && day.exercises.map((e) => [e.name, e.ss, e.sets[0]]));
+    ok(/@8/.test(await run(`return Core.fmtSets(${JSON.stringify(e0 ? e0.sets : [])})`)) && /drop set/.test(await run(`return Core.fmtSets(${JSON.stringify(e0 ? e0.sets : [])})`)), 'and the log shows them');
+    // start the routine again from Today
+    await run(`location.hash = '#/today'; await new Promise((r) => setTimeout(r, 500));`);
+    ok(/routine \(1\)/.test(await t.text('[data-act="routines"]')), 'Today offers the routines');
+    await tap('[data-act="routines"]');
+    ok(/PPL/.test(await t.text('#modal')) && /Push A/.test(await t.text('#modal')), 'they are listed by folder');
+    await tap('#modal [data-start]', 600);
+    p = await plan();
+    ok(p.items.length === rt[0].items.length && p.items[0].sets.length === 4 && p.items[1].ss === 'A' && p.dayType === 'Push A', 'starting a routine brings its exercises, sets and supersets', [p.items.length, p.dayType]);
+    // rename, delete and Undo
+    await run(`localStorage.removeItem('iron-log:plan');`);
+    await run(`window.Routines.open({ start: () => {} }); await new Promise((r) => setTimeout(r, 200)); document.querySelector('#modal [data-menu]').click(); await new Promise((r) => setTimeout(r, 200)); document.querySelector('#modal [data-m="del"]').click(); await new Promise((r) => setTimeout(r, 300));`);
+    ok((await run('return Core.S.prefs.routines.length')) === 0, 'a routine can be deleted');
+    await t.toastAct(); await wait(300);
+    ok((await run('return Core.S.prefs.routines.length')) === 1, 'and Undo brings it back');
+    // a doctored cloud copy: impossible RPE, a bad superset letter, a broken routine
+    const c = await run(`return Core.cleanBlob({ sessions: [{ date: '2026-01-02', exercises: [{ name: 'X', ss: '<b>', sets: [{ w: 1, r: 1, rpe: 42, drop: 'yes' }] }] }], prefs: { rest: { a: 5, b: 90 }, bar: 999, routines: [{ name: '', items: [] }, { name: 'Ok', items: [{ name: 'Squat', sets: 99 }] }] } })`);
+    ok(!('ss' in c.sessions[0].exercises[0]) && !('rpe' in c.sessions[0].exercises[0].sets[0]) && !('drop' in c.sessions[0].exercises[0].sets[0]) && JSON.stringify(c.prefs.rest) === '{"b":90}' && !('bar' in c.prefs) && c.prefs.routines.length === 1 && c.prefs.routines[0].items[0].sets === 3, 'values from outside are checked', c.prefs);
+    const errs = b.errors.filter((e) => !/Failed to load resource/.test(e)); ok(!errs.length, 'no errors', errs);
+  } finally { await b.close(); }
+}
+
 const which = process.argv[2];
-for (const [n, f] of [['new', newPerson], ['regular', regular], ['edges', edges], ['cloud', cloud], ['offline', offline], ['launch', launchAnimation]]) if (!which || which === n) { await f(); await wait(500); }
+for (const [n, f] of [['new', newPerson], ['regular', regular], ['edges', edges], ['cloud', cloud], ['offline', offline], ['diet', diet], ['extras', extras], ['launch', launchAnimation]]) if (!which || which === n) { await f(); await wait(500); }
 console.log(`\n${pass} checks passed, ${fails.length} failed`);
 if (fails.length) { fails.forEach((f) => console.log(' -', f)); process.exit(1); }

@@ -71,7 +71,7 @@ Back-tested on 503 exercise sessions since June: you met or beat the target 57% 
 - Plain JavaScript, HTML and CSS. No framework and no build step.
 - Installable web app that works offline (service worker, IndexedDB). It always opens from the copy on the phone, so it starts at once even on gym wifi that never answers; a newer version is downloaded in the background, all files or none, and switches over by itself. [`install.js`](install.js) offers the browser's one-tap install where there is one, and the two share-menu steps on iPhone; the [download page](get.html) does the same for new people, with a QR code on computers.
 - Sign-in and backup: [Supabase](https://supabase.com) (Google sign-in, one row of JSON per user, protected by row level security so each person can only read and write their own data).
-- Hosting: Cloudflare Pages, deployed automatically on every push to `main` (a copy on Netlify too).
+- Hosting: Cloudflare Pages, deployed automatically on every push to `main`; copies on Vercel (`lastset-rho.vercel.app`, the address the Android app opens) and Netlify.
 - Google Play: [`android/`](android) is a small Android app (a Trusted Web Activity) that opens the website full screen. `node tools/build-android.mjs` builds the signed `LastSet.aab` for Play Console and `LastSet.apk` to try on a phone; the signing key stays outside the project.
 
 ## Run it locally
@@ -140,6 +140,10 @@ Any static host works. On Cloudflare Pages: framework *None*, no build command, 
 | `launch3d.js` | The opening animation in 3D: the athlete with its bones, the barbell, the press as a function of time, the hand-over to the app's logo |
 | `app.js` | Screens: welcome, Today, workout, focus, Progress, Exercises, Log, Manage, sign-in |
 | `body.js` | Muscle-map mannequin, body-type figures, starter exercises for every muscle |
+| `diet.js` | Diet: a daily calorie and protein target (Mifflin-St Jeor, your training days, your goal), a food diary by meal, foods of your own |
+| `foods.json` | The food list for Diet, built by `tools/build-foods.mjs` from USDA FoodData Central (SR Legacy, public domain) |
+| `measure.js` | Body: weight and tape measurements over time (synced), progress photos (kept only on the phone) |
+| `routines.js` | Routines in folders: save a workout, start it again in one tap |
 | `body3d.js` | The 3D figures: the anatomy figure for the recovery map and muscle picker (tap a muscle), turning intro figure, body-type mannequins, muscle-definition shading |
 | `models/muscles.bin` | The anatomy figure (every muscle and bone you can see), built by `tools/build-muscles.mjs` from Z-Anatomy; CC BY-SA 4.0, see `models/LICENSE-muscles.md` |
 | `models/body.bin`, `models/skin.bin` | The 3D body data, built and posed by `tools/build-body.mjs` from MakeHuman, and its bones (for the opening) |

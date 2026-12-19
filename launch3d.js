@@ -26,7 +26,7 @@ const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const nextFrame = () => new Promise((r) => { requestAnimationFrame(r); });
 
 /* ---------- the bones (models/skin.bin, see tools/build-body.mjs) ---------- */
-async function loadSkin() {
+export async function loadSkin() {
   const res = await fetch(new URL('models/skin.bin', document.baseURI));
   if (!res.ok) throw new Error('bones ' + res.status);
   const ab = await res.arrayBuffer(), dv = new DataView(ab);
@@ -42,7 +42,7 @@ async function loadSkin() {
 }
 
 /* ---------- the athlete: the app's body with its bones ---------- */
-class Athlete {
+export class Athlete {
   constructor(body, skin) {
     if (skin.n !== body.n) throw new Error('the bones do not fit the body');
     const g = new THREE.BufferGeometry();
@@ -61,8 +61,10 @@ class Athlete {
   }
   // how coral each muscle group is, 0 (grey) .. 1
   tone(k) { GROUPS.forEach((g, i) => this.tones[i].copy(GREY).lerp(RED, k[g] || 0)); }
-  /* pose: hips [y, z], lean (chest, degrees), neck, shrug; hands at [x, y, z] (per side, x outwards) with the elbows towards
-     pole; handDir, palm; fist 0..1; stance: ankle x */
+  /* pose: hips [y, z], tilt (the whole body, degrees: -90 lies on its back, head away), lean (chest, degrees), neck, shrug;
+     hands at [x, y, z] (per side, x outwards) with the elbows towards pole; handDir, palm; fist 0..1;
+     feet: stance (ankle x) on the floor, or foot [x, y, z] anywhere (or { l: [..], r: [..] } for each side) with the knees
+     towards knee; toe tips the feet forward (degrees) */
   pose(p) {
     const J = {}, R = {}, deg = Math.PI / 180, q = () => new THREE.Quaternion(), from = (a, b) => q().setFromUnitVectors(a.clone().normalize(), b.clone().normalize());
     const turn = (axis, a) => q().setFromAxisAngle(axis.clone().normalize(), a * deg), X = V(1, 0, 0), Z = V(0, 0, 1);
@@ -92,9 +94,12 @@ class Athlete {
         const open = [[4, 10, 12], [8, 14, 10], [12, 18, 12], [15, 21, 13], [18, 23, 14]][f - 1][k - 1], shut = [[30, 38, 46], [66, 92, 52], [70, 94, 54], [72, 94, 54], [74, 92, 52]][f - 1][k - 1];
         r.multiply(turn(d.clone().cross(h.palm), lerp(open, shut, u)));
         if (name === 'f11') r.multiply(turn(d.clone().cross(G.H['f31.' + c].clone().sub(G.H[b])), lerp(22, -8, u)));
-      } else if (name === 'thigh') { const F = V((p.stance || 1.35) * side, G.H['foot.' + c].y - 0.02, p.footZ || 0.05); G['k' + c] = ik(j, F, G.len.c, G.len.d, V(0.28 * side, 0, 1)); G['f' + c] = F; aim(G['k' + c].clone().sub(j), 'shin.' + c); }
-      else if (name === 'shin') aim(G['f' + c].clone().sub(j), 'foot.' + c);
-      else if (name === 'foot') r = turn(V(0, 1, 0), side * 12);
+      } else if (name === 'thigh') {
+        const fp = p.foot ? (p.foot[c] || p.foot) : null;
+        const F = fp ? V(fp[0] * side, fp[1], fp[2]) : V((p.stance || 1.35) * side, G.H['foot.' + c].y - 0.02, p.footZ || 0.05);
+        G['k' + c] = ik(j, F, G.len.c, G.len.d, p.knee ? out(p.knee) : V(0.28 * side, 0, 1)); G['f' + c] = F; aim(G['k' + c].clone().sub(j), 'shin.' + c);
+      } else if (name === 'shin') aim(G['f' + c].clone().sub(j), 'foot.' + c);
+      else if (name === 'foot') { r = turn(V(0, 1, 0), side * 12); if (p.toe) r = turn(X, p.toe).multiply(r); }
       J[b] = j; R[b] = r; G.bones[i].position.copy(j); G.bones[i].quaternion.copy(r);
     });
   }
@@ -114,7 +119,7 @@ function ringText(text, ink) { // the lettering around a plate's face
 }
 /* polished steel, painted on a ball (a "matcap"): a bright sky above, the horizon, the dark floor below and a soft box
    light. Much quicker to set up on a phone than a reflected 3D room, which took seconds the first time. */
-function steel(light) {
+export function steel(light) {
   const S = 128, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d');
   x.beginPath(); x.arc(S / 2, S / 2, S / 2, 0, Math.PI * 2); x.clip();
   let g = x.createLinearGradient(0, 0, 0, S);
@@ -124,7 +129,7 @@ function steel(light) {
   g = x.createRadialGradient(S / 2, S / 2, S * 0.3, S / 2, S / 2, S / 2); g.addColorStop(0, 'rgba(8,10,18,0)'); g.addColorStop(1, 'rgba(8,10,18,.4)'); x.fillStyle = g; x.fillRect(0, 0, S, S);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
-class Barbell {
+export class Barbell {
   constructor(light) {
     this.group = new THREE.Group(); const std = (o) => new THREE.MeshStandardMaterial(o), cap = steel(light), metal = (color) => new THREE.MeshMatcapMaterial({ matcap: cap, color });
     this.m = {
@@ -171,7 +176,7 @@ class Barbell {
 }
 
 /* ---------- the world ---------- */
-function floorShadow(light) { // a soft shadow under the feet: much cheaper for a phone than real shadows
+export function floorShadow(light) { // a soft shadow under the feet: much cheaper for a phone than real shadows
   const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), q = g.createRadialGradient(64, 64, 2, 64, 64, 64);
   q.addColorStop(0, 'rgba(8,10,18,.6)'); q.addColorStop(0.45, 'rgba(8,10,18,.26)'); q.addColorStop(1, 'rgba(8,10,18,0)'); g.fillStyle = q; g.fillRect(0, 0, 128, 128);
   const m = new THREE.Mesh(new THREE.PlaneGeometry(8.5, 5.2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, toneMapped: false, opacity: light ? 0.75 : 1 }));

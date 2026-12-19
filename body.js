@@ -222,6 +222,7 @@
   };
   // a day = the muscles it works, in the order exercises are picked (a muscle listed twice gets a second exercise)
   const DAYS = {
+    full: { name: 'Full body', parts: ['quads', 'chest', 'lats', 'hamstrings', 'sideDelts', 'midBack', 'triceps', 'biceps', 'abs'] },
     fullA: { name: 'Full body A', parts: ['quads', 'chest', 'lats', 'sideDelts', 'biceps', 'abs', 'hamstrings'] },
     fullB: { name: 'Full body B', parts: ['hamstrings', 'upperChest', 'midBack', 'frontDelts', 'triceps', 'obliques', 'quads'] },
     upper: { name: 'Upper body', parts: ['chest', 'lats', 'frontDelts', 'midBack', 'sideDelts', 'biceps', 'triceps'] },
@@ -235,8 +236,13 @@
     arms: { name: 'Arms', parts: ['biceps', 'triceps', 'forearmFlex', 'biceps', 'triceps', 'forearmExt', 'abs'] },
     active: { name: 'Cardio & core', parts: ['abs', 'obliques', 'abs'], cardio: true },
   };
+  /* the split for each number of days, as the usual advice has it (e.g. the ACSM position stand on progression models in
+     resistance training): few days, whole-body workouts; more days, the body is split so each part gets its own day.
+     1 full body, 2 upper / lower, 3 full body (beginners) or push / pull / legs, 4 upper / lower twice (advanced: one
+     body part a day), 5 a mix, 6 push / pull / legs twice, 7 the same with a light day */
   const SPLITS = {
-    2: { all: ['fullA', 'fullB'] },
+    1: { all: ['full'] },
+    2: { all: ['upper', 'lower'] },
     3: { beginner: ['fullA', 'fullB', 'fullA'], other: ['push', 'pull', 'legs'] },
     4: { advanced: ['chest', 'back', 'legs', 'shoulders'], other: ['upper', 'lower', 'upper', 'lower'] },
     5: { beginner: ['upper', 'lower', 'push', 'pull', 'legs'], intermediate: ['push', 'pull', 'legs', 'upper', 'lower'], advanced: ['chest', 'back', 'legs', 'shoulders', 'arms'] },
@@ -269,6 +275,8 @@
       return { n: i + 1, key: k, name: d.name, cardio: !!d.cardio, groups: [...new Set(d.parts.map((m) => MUSCLES[m].group))], exercises: pickExercises(d.parts, d.cardio ? 3 : per, again ? 1 : 0) };
     });
     const notes = [lv.note];
+    if (p.days === 1) notes.push('One workout a week trains every muscle once. A second day, even a short one, adds a lot more.');
+    if (p.days === 2) notes.push('Leave at least a day between upper and lower, and do both every week.');
     if (p.days >= 7) notes.push('Day 7 is light on purpose: muscles grow while you rest.');
     if (p.minutes <= 30) notes.push('Short on time: keep rests at the low end and get straight to your working sets.');
     if (p.minutes >= 120) notes.push('With two hours, do the hardest exercises first while you are fresh.');
@@ -278,5 +286,41 @@
   // which muscles each side of the mannequin shows
   const VIEWS = { front: [...new Set(FRONT.map(([m]) => m))], back: [...new Set(BACK.map(([m]) => m))] };
 
-  window.Body = { MUSCLES, MAJOR, VIEWS, figure, centerOf, TYPES, typeFigure, mixShape, library, LEVELS, TIMES, buildPlan };
+  /* ---------- how-to demos: which exercise names have one (form3d.js draws it), what it works, and the form cues ----------
+     The first pattern that fits a name wins; a name that fits none simply has no demo. */
+  const FORMS = [
+    ['incline', 'Incline press', (n) => /incline/.test(n) && /press/.test(n), 'Upper chest, front shoulders, triceps',
+      ['Set the bench to about 30 to 45 degrees.', 'Shoulder blades back and down, feet flat on the floor.', 'Lower the bar to the upper chest, just under the collarbones.', 'Press straight up over the shoulders.']],
+    ['bench', 'Bench press', (n) => /bench press|chest press|floor press/.test(n) && !/incline|decline/.test(n), 'Chest, triceps, front shoulders',
+      ['Lie with your eyes under the bar, feet flat on the floor.', 'Squeeze the shoulder blades together and keep them down.', 'Lower the bar to the middle of the chest, elbows about 45 degrees from your body.', 'Press up and slightly back, over the shoulders.']],
+    ['rdl', 'Romanian deadlift', (n) => /romanian|\brdl\b|stiff.?leg/.test(n), 'Hamstrings, glutes, lower back',
+      ['Stand tall with the bar at your thighs, knees soft.', 'Push the hips back and slide the bar down your legs.', 'Keep the back flat; stop when the hamstrings are stretched.', 'Squeeze the glutes to stand up.']],
+    ['deadlift', 'Deadlift', (n) => /deadlift/.test(n) && !/single|one.?leg/.test(n), 'Glutes, hamstrings, back, grip',
+      ['Bar over the middle of your foot, shins close to it.', 'Grip just outside the legs, chest up, back flat.', 'Push the floor away; keep the bar against your legs.', 'Finish by squeezing the glutes. Do not lean back.']],
+    ['squat', 'Squat', (n) => /squat/.test(n) && !/split|bulgarian|hack|pistol|jump|sissy/.test(n), 'Quads, glutes, hamstrings, core',
+      ['Feet about shoulder width, toes turned out a little.', 'Brace your core, then sit the hips back and down.', 'Knees follow your toes; keep the chest up.', 'Go down to at least thighs level, then drive up through the whole foot.']],
+    ['press', 'Shoulder press', (n) => /shoulder press|military press|overhead press|\bohp\b|arnold press|push press/.test(n), 'Shoulders, triceps',
+      ['Start with the weights at ear height, palms forward.', 'Brace your core; do not arch the lower back.', 'Press up until the arms are straight, the weights close together.', 'Lower slowly back to ear height.']],
+    ['lateral', 'Lateral raise', (n) => /lateral raise|side raise|lateral raises/.test(n), 'Side shoulders',
+      ['Stand tall with a slight bend in the elbows.', 'Lift out to the sides, leading with the elbows.', 'Stop at shoulder height and keep the shoulders down.', 'Lower slowly, under control.']],
+    ['front', 'Front raise', (n) => /front raise/.test(n), 'Front shoulders',
+      ['Hold the weights in front of the thighs, palms down.', 'Lift straight ahead to shoulder height.', 'Keep the body still; no swinging.', 'Lower slowly.']],
+    ['curl', 'Biceps curl', (n) => /curl/.test(n) && !/leg curl|hamstring|wrist|nordic|lying curl|seated curl/.test(n), 'Biceps, forearms',
+      ['Keep the elbows pinned to your sides.', 'Curl the weight up, palms turning to face you.', 'Squeeze at the top; the shoulders stay still.', 'Lower all the way down, slowly.']],
+    ['row', 'Bent-over row', (n) => /bent.?over|barbell row|pendlay|t.?bar row|dumbbell row|one.?arm.*row/.test(n), 'Back, rear shoulders, biceps',
+      ['Hinge forward with a flat back, knees soft.', 'Let the bar hang under your shoulders.', 'Pull it to your lower ribs, elbows close to the body.', 'Squeeze the shoulder blades, then lower with control.']],
+    ['shrug', 'Shrug', (n) => /shrug/.test(n), 'Upper traps',
+      ['Stand tall with the weights at your sides.', 'Lift the shoulders straight up towards the ears.', 'Hold for a second at the top.', 'Lower slowly; do not roll the shoulders.']],
+    ['pushup', 'Push-up', (n) => /push.?ups?\b|press.?ups?\b/.test(n), 'Chest, triceps, shoulders, core',
+      ['Hands a little wider than the shoulders.', 'Keep a straight line from head to heels.', 'Lower until the chest is near the floor, elbows about 45 degrees out.', 'Push the floor away until the arms are straight.']],
+    ['pullup', 'Pull-up', (n) => /pull.?ups?\b|chin.?ups?\b/.test(n), 'Lats, upper back, biceps',
+      ['Hang with the hands a little wider than the shoulders.', 'Pull the shoulder blades down, then pull your chest to the bar.', 'Get your chin over the bar.', 'Lower all the way down with control.']],
+  ];
+  function formOf(name) {
+    const n = String(name || '').toLowerCase();
+    const f = FORMS.find((x) => x[2](n));
+    return f ? { key: f[0], title: f[1], works: f[3], cues: f[4] } : null;
+  }
+
+  window.Body = { MUSCLES, MAJOR, VIEWS, figure, centerOf, TYPES, typeFigure, mixShape, library, LEVELS, TIMES, buildPlan, formOf };
 })();
