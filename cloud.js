@@ -85,7 +85,20 @@
     return txt ? JSON.parse(txt) : null;
   }
 
-  /* pull -> merge -> push. Safe to run any time; runs one at a time. */
+  /* pull -> merge -> push. Safe to run any time; runs one at a time.
+     The whole backup (all your workouts, about 0.7 MB after three years) only travels when it has to: first a tiny
+     question, when did the cloud copy last change? If that is the moment this phone last saw it, nothing new is there
+     and it is not downloaded; and if nothing changed here either, nothing is sent. So opening the app or switching back
+     to it costs a few bytes, and the free database allowance lasts for many more people. */
+  const SEEN = 'lastset:cloud-seen';
+  const readSeen = () => { try { const v = JSON.parse(localStorage.getItem(SEEN) || 'null'); return v && v.user === auth.user.id ? v : null; } catch (e) { return null; } };
+  const writeSeen = (at, sig) => { try { localStorage.setItem(SEEN, JSON.stringify({ user: auth.user.id, at, sig })); } catch (e) { /* storage full: the next sync downloads again, nothing worse */ } };
+  const sameTime = (a, b) => !!a && !!b && Date.parse(a) === Date.parse(b);
+  function sigOf(blob) { // a short fingerprint of everything that is backed up (FNV-1a)
+    const s = JSON.stringify(blob); let h = 0x811c9dc5;
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+    return s.length + ':' + (h >>> 0).toString(36);
+  }
   let running = false, again = false, timer = null;
   async function sync() {
     if (!enabled || !auth) return;
@@ -93,12 +106,24 @@
     if (running) { again = true; return; }
     running = true; setStatus('syncing');
     try {
-      const rows = await api(`/rest/v1/user_data?select=data&user_id=eq.${encodeURIComponent(auth.user.id)}`);
-      const merged = C.mergeBlob(rows && rows[0] ? rows[0].data : null);
-      await C.applyBlob(merged);
-      await api('/rest/v1/user_data?on_conflict=user_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ user_id: auth.user.id, data: merged, updated_at: new Date().toISOString() }) });
+      const me = encodeURIComponent(auth.user.id), seen = readSeen();
+      const head = await api(`/rest/v1/user_data?select=updated_at&user_id=eq.${me}`);
+      const cloudAt = head && head[0] ? head[0].updated_at : null;
+      const unchanged = !!seen && sameTime(seen.at, cloudAt);
+      let merged;
+      if (unchanged) merged = C.mergeBlob(null); // the cloud holds what this phone wrote or read last: only local changes can be new
+      else {
+        const rows = await api(`/rest/v1/user_data?select=data&user_id=eq.${me}`);
+        await C.applyBlob(C.mergeBlob(rows && rows[0] ? rows[0].data : null));
+        merged = C.mergeBlob(null); // as this phone now keeps it (sorted), so the next look finds it the same
+      }
+      const sig = sigOf(merged);
+      if (!(unchanged && seen.sig === sig)) {
+        const sent = await api(`/rest/v1/user_data?on_conflict=user_id&select=updated_at`, { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=representation' }, body: JSON.stringify({ user_id: auth.user.id, data: merged, updated_at: new Date().toISOString() }) });
+        writeSeen(sent && sent[0] ? sent[0].updated_at : null, sig);
+      }
       setStatus('ok');
-      if (window.LastSetUI && window.LastSetUI.refresh) window.LastSetUI.refresh();
+      if (!unchanged && window.LastSetUI && window.LastSetUI.refresh) window.LastSetUI.refresh();
     } catch (e) { setStatus(navigator.onLine ? 'error' : 'offline', e.message); }
     finally { running = false; if (again) { again = false; schedule(); } }
   }
@@ -115,7 +140,7 @@
   async function wipeLocal() {
     clearTimeout(timer); C.hooks.changed = null;
     await C.DB.wipe();
-    try { ['iron-log:plan', 'iron-log:draft', 'lastset:rest'].forEach((k) => localStorage.removeItem(k)); sessionStorage.removeItem('lastset:wel'); } catch (e) { /* ignore */ } // lastset:wel: half-filled welcome answers
+    try { ['iron-log:plan', 'iron-log:draft', 'lastset:rest', SEEN].forEach((k) => localStorage.removeItem(k)); sessionStorage.removeItem('lastset:wel'); } catch (e) { /* ignore */ } // lastset:wel: half-filled welcome answers
   }
   async function signOut() {
     try { const t = await freshToken(); await fetch(`${cfg.url}/auth/v1/logout`, { method: 'POST', headers: { apikey: cfg.key, Authorization: 'Bearer ' + t } }); } catch (e) { /* best effort */ }
