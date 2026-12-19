@@ -3,26 +3,36 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#050505">
+<meta name="theme-color" content="#f3f4f8">
+<meta name="color-scheme" content="dark light">
 <title>LastSet</title>
+<meta name="description" content="Free gym tracker. Remembers every weight and rep, shows which muscles are fresh and tells you what to lift next.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="LastSet">
+<meta property="og:title" content="LastSet: beat your last set">
+<meta property="og:description" content="Free gym tracker. Remembers every weight and rep, shows which muscles are fresh and tells you what to lift next.">
+<meta property="og:url" content="https://lastset.pages.dev/">
+<meta property="og:image" content="https://lastset.pages.dev/shots/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
+<script src="theme.js"></script>
+<script src="install.js"></script>
+<link rel="preload" href="fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <div id="intro" class="intro" aria-hidden="true">
-  <div class="intro-grain"></div>
-  <div class="intro-wipe"></div>
-  <div class="intro-core">
-    <svg class="intro-mark" viewBox="0 0 527 527">
-      <path class="d1" d="M 50 40 H 110 V 425 L 50 460 Z" pathLength="1"/>
-      <polygon class="d2" points="125,405 250,405 220,460 125,460" pathLength="1"/>
-      <polygon class="d3" points="477,40 327,40 287,80 287,235 327,275 422,275 422,405 287,405 287,460 437,460 477,420 477,260 437,220 342,220 342,95 477,95" pathLength="1"/>
-    </svg>
-    <div class="intro-name">LASTSET</div>
-    <div class="intro-bar"><i></i></div>
+  <div class="intro-stage">
+    <div class="intro-bg"></div>
+    <div class="intro-type"><div class="intro-words"><span>BEAT</span><span>YOUR</span><span class="hl">LAST</span><span class="hl">SET</span></div></div>
+    <div class="intro-tile"></div>
   </div>
+  <div class="intro-logo"><svg viewBox="0 0 24 24"><path d="M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></div>
 </div>
 <script src="intro.js"></script>
 <header class="top">
@@ -36,7 +46,7 @@
   </nav>
   <a id="sync-pill" class="pill" href="#/manage/account" hidden></a>
 </header>
-<main id="app" aria-live="polite"><p class="muted pad">Loading your workouts…</p></main>
+<main id="app"><p class="muted pad">Loading your workouts…</p></main>
 <nav class="bottom" id="bottom">
   <a href="#/home" data-r="home"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>Progress</a>
   <a href="#/exercises" data-r="exercises"><svg viewBox="0 0 24 24"><path d="M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12"/></svg>Exercises</a>
@@ -45,17 +55,18 @@
   <a href="#/manage" data-r="manage"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>Manage</a>
 </nav>
 <div id="tray" class="tray" hidden>
-  <button class="btn primary finish-btn" id="tray-finish" hidden></button>
   <div class="restbar" id="restbar">
-    <button class="rb-main" id="rb-toggle" aria-pressed="false" aria-label="Rest stopwatch">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6M12 2v3"/></svg>
+    <button class="rb-main" id="rb-toggle" aria-pressed="false" aria-label="Rest timer: tap to pause or go on">
+      <svg class="rb-ring" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15"/><circle id="rb-ring" cx="18" cy="18" r="15"/></svg>
       <span class="rb-text"><span id="rb-clock" class="rb-clock">0:00</span><span id="rb-label" class="rb-label">Tap to start rest</span></span>
     </button>
-    <button class="rb-reset" id="rb-reset" hidden>Reset</button>
+    <button class="rb-btn" id="rb-again" aria-label="Start the rest again"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg></button>
+    <button class="rb-btn" id="rb-skip">Skip</button>
   </div>
 </div>
+<a id="resume" class="resume" href="#/today" hidden></a>
 <div id="modal" class="modal" hidden></div>
-<div id="toast" class="toast" hidden></div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 <script src="parser.js"></script>
 <script src="config.js"></script>
 <script src="core.js"></script>

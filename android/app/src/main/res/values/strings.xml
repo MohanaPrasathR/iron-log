@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LastSet</string>
+    <string name="sc_workout">Workout</string>
+    <string name="sc_workout_long">Start today\'s workout</string>
+    <string name="sc_progress">Progress</string>
+    <string name="sc_progress_long">My progress</string>
+</resources>

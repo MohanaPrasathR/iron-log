@@ -10,7 +10,8 @@
   const parseISO = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
   const fmtDate = (iso, withYear = true) => { const d = parseISO(iso); return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}${withYear ? ' ' + d.getUTCFullYear() : ''}`; };
   const fmtDay = (iso) => { const d = parseISO(iso); return `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getUTCDay()]} ${fmtDate(iso)}`; };
-  const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const isoOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; // the day on this phone's clock
+  const todayISO = () => isoOf(new Date());
   const daysBetween = (a, b) => Math.round((parseISO(b) - parseISO(a)) / 86400000);
   const addDays = (iso, n) => { const d = parseISO(iso); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
@@ -28,7 +29,7 @@
       const g = groups[groups.length - 1];
       if (g && g.k === k) g.sets.push(s); else groups.push({ k, w: wStr(s), warm: !!s.warm, sup: mixed && Array.isArray(s.sup) ? s.sup : [], sets: [s] });
     });
-    return groups.map((g) => `<span class="${g.warm ? 'warm' : ''}">${g.w ? esc(g.w) + ' × ' : ''}${g.sets.map((s) => esc(repStr(s))).join(', ')}${g.warm ? ' (warm-up)' : ''}${g.sup.length ? ` <span class="sup-tag">${g.sup.map((k) => SUPPORT_LABEL[k] || k).join(' + ')}</span>` : ''}</span>`).join('  ·  ');
+    return groups.map((g) => `<span class="${g.warm ? 'warm' : ''}">${g.w ? esc(g.w) + ' × ' : ''}${g.sets.map((s) => esc(repStr(s))).join(', ')}${g.warm ? ' (warm-up)' : ''}${g.sup.length ? ` <span class="sup-tag">${g.sup.map((k) => esc(SUPPORT_LABEL[k] || k)).join(' + ')}</span>` : ''}</span>`).join('  ·  ');
   }
   function setsToText(sets) {
     const out = []; let lastW = null;
@@ -59,33 +60,44 @@
     name: () => dbName,
     /* removes this device's copy of the data (used on sign-out / account deletion) */
     wipe() {
+      // also the copy kept in localStorage when this browser has no IndexedDB, and what is in memory
+      try { Object.keys(localStorage).filter((k) => k.startsWith(dbName + ':')).forEach((k) => localStorage.removeItem(k)); } catch (e) { /* storage blocked */ }
+      Object.keys(mem).forEach((k) => { delete mem[k]; });
       return new Promise((resolve) => {
         try { if (idb) idb.close(); idb = null; const r = indexedDB.deleteDatabase(dbName); r.onsuccess = r.onerror = r.onblocked = () => resolve(); } catch (e) { resolve(); }
       });
     },
-    get(k) {
-      return new Promise((resolve) => {
-        if (!idb) { try { const v = localStorage.getItem(dbName + ':' + k); resolve(v ? JSON.parse(v) : mem[k] || null); } catch (e) { resolve(mem[k] || null); } return; }
-        const r = idb.transaction('kv').objectStore('kv').get(k);
-        r.onsuccess = () => resolve(r.result == null ? null : r.result);
-        r.onerror = () => resolve(null);
-      });
+    async get(k) {
+      if (!idb) { try { const v = localStorage.getItem(dbName + ':' + k); return v ? JSON.parse(v) : mem[k] || null; } catch (e) { return mem[k] || null; } }
+      return withStore('readonly', (st) => st.get(k)).then((v) => (v == null ? null : v), () => null);
     },
-    set(k, v) {
-      return new Promise((resolve) => {
-        mem[k] = v;
-        if (!idb) { try { localStorage.setItem(dbName + ':' + k, JSON.stringify(v)); } catch (e) { /* memory only */ } resolve(); return; }
-        const tx = idb.transaction('kv', 'readwrite');
-        tx.objectStore('kv').put(v, k);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => resolve();
-      });
+    /* resolves true once it is safely on this device; false (and hooks.unsaved) when the phone refused, e.g. it is full */
+    async set(k, v) {
+      mem[k] = v;
+      let ok = true;
+      if (!idb) { try { localStorage.setItem(dbName + ':' + k, JSON.stringify(v)); } catch (e) { ok = false; } }
+      else ok = await withStore('readwrite', (st) => st.put(v, k)).then(() => true, () => false);
+      if (!ok && hooks.unsaved) hooks.unsaved();
+      return ok;
     },
   };
+  /* one read or write. Phones may close the database while the app sleeps, so a failed start opens it again and tries once more */
+  function withStore(mode, run) {
+    const go = () => new Promise((resolve, reject) => {
+      const tx = idb.transaction('kv', mode), req = run(tx.objectStore('kv'));
+      tx.oncomplete = () => resolve(req.result);
+      tx.onabort = tx.onerror = () => reject(tx.error || new Error('storage'));
+    });
+    return go().catch(async (e) => {
+      if (e && e.name === 'QuotaExceededError') throw e;
+      const again = await openDB(dbName); if (!again) throw e;
+      idb = again; return go();
+    });
+  }
 
   /* ---------- state ---------- */
   const S = { sessions: [], aliases: {}, names: {}, deleted: {}, metaTime: 0, prefs: { always: ['Wrist curls'], support: { straps: false, wraps: false } }, G: new Map(), byDate: new Map(), fromSeed: false };
-  const hooks = { changed: null }; // cloud sync listens here
+  const hooks = { changed: null, unsaved: null }; // cloud sync listens to changed; app.js warns on unsaved
 
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const sigOf = (s) => JSON.stringify(s, (k, v) => (k === 'mtime' ? undefined : v));
@@ -132,9 +144,51 @@
 
   /* ---------- cloud merge (used by cloud.js) ---------- */
   const snapshot = () => ({ v: 1, sessions: S.sessions, deleted: S.deleted, aliases: S.aliases, names: S.names, prefs: S.prefs, metaTime: S.metaTime });
+  /* data from outside this phone (the cloud copy, a backup file) is checked before it is used: days need a real date, and
+     the fields the screens show as they are (units, straps and wraps, minutes, numbers) may only hold what the app itself
+     writes. So a doctored copy can never put its own markup (a fake "sign in again" link) into the app. */
+  const UNITS = new Set(['kg', 'lb', 'db', 'bb', 'kb', 'stack', 'plate', 'bw']);
+  const SUPS = new Set(['straps', 'wraps']);
+  const isNum = (v) => typeof v === 'number' && isFinite(v);
+  const toNum = (v) => (isNum(v) ? v : typeof v === 'string' && v.trim() !== '' && isFinite(+v) ? +v : null);
+  function cleanBlob(b) {
+    if (!b || typeof b !== 'object') return b;
+    const out = clone(b);
+    if (Array.isArray(out.sessions)) {
+      out.sessions = out.sessions.filter((s) => s && typeof s.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.date) && Array.isArray(s.exercises));
+      out.sessions.forEach((s) => {
+        if ('mins' in s && !isNum(s.mins)) delete s.mins;
+        if (!isNum(s.mtime)) s.mtime = 0;
+        s.exercises = s.exercises.filter((e) => e && typeof e.name === 'string' && Array.isArray(e.sets));
+        s.exercises.forEach((e) => {
+          if (e.unit != null && !UNITS.has(e.unit)) delete e.unit;
+          if ('minutes' in e && e.minutes != null && !isNum(e.minutes)) e.minutes = toNum(e.minutes);
+          e.sets = e.sets.filter((x) => x && typeof x === 'object');
+          e.sets.forEach((x) => {
+            if (x.u != null && !UNITS.has(x.u)) x.u = null;
+            if ('w' in x && x.w != null && !isNum(x.w)) x.w = toNum(x.w);
+            if ('r' in x && x.r != null && !isNum(x.r)) x.r = toNum(x.r);
+            if ('sup' in x) { if (Array.isArray(x.sup)) x.sup = x.sup.filter((k) => SUPS.has(k)); else delete x.sup; }
+          });
+        });
+      });
+    }
+    if (out.deleted && typeof out.deleted === 'object') Object.keys(out.deleted).forEach((d) => { if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !isNum(out.deleted[d])) delete out.deleted[d]; });
+    else out.deleted = {};
+    const pf = out.prefs && out.prefs.profile;
+    if (pf && typeof pf === 'object') {
+      ['age', 'kg', 'cm', 'days', 'minutes'].forEach((k) => { if (pf[k] != null && !isNum(pf[k])) pf[k] = toNum(pf[k]); });
+      if (pf.wUnit != null && pf.wUnit !== 'kg' && pf.wUnit !== 'lb') pf.wUnit = 'kg';
+      if (pf.hUnit != null && pf.hUnit !== 'cm' && pf.hUnit !== 'ft') pf.hUnit = 'cm';
+      if (pf.name != null && typeof pf.name !== 'string') pf.name = '';
+    }
+    if (out.prefs && out.prefs.defaultUnit != null && !UNITS.has(out.prefs.defaultUnit)) out.prefs.defaultUnit = 'kg';
+    return out;
+  }
   /* combine this device's data with the cloud copy: newest edit of each day wins, deletions are remembered */
   function mergeBlob(cloud) {
     if (!cloud || !Array.isArray(cloud.sessions)) return clone(snapshot());
+    cloud = cleanBlob(cloud);
     const local = new Map(S.sessions.map((s) => [s.date, s]));
     const remote = new Map(cloud.sessions.map((s) => [s.date, s]));
     const deleted = Object.assign({}, cloud.deleted || {});
@@ -387,16 +441,16 @@
     el.innerHTML = svg + '</svg>';
   }
 
-  function heatmap(el, counts, today) {
-    // counts: Map iso -> intensity (number). 53 weeks ending this week.
-    const cell = 12, gap = 3, weeks = 53;
+  function heatmap(el, counts, today, weeks = 53) {
+    // counts: Map iso -> intensity (number). That many weeks, ending this week.
+    const cell = 12, gap = 3;
     const start = addDays(weekStart(today), -7 * (weeks - 1));
     const vals = [...counts.values()].filter((v) => v > 0).sort((a, b) => a - b);
     const q = (p) => vals[Math.floor((vals.length - 1) * p)] || 0;
     const t1 = q(0.33), t2 = q(0.66);
     const lvl = (v) => (!v ? 0 : v <= t1 ? 1 : v <= t2 ? 2 : v <= q(0.95) ? 3 : 4);
     const W = weeks * (cell + gap) + 28, H = 7 * (cell + gap) + 18;
-    let svg = `<svg class="heat" viewBox="0 0 ${W} ${H}" role="img" aria-label="Workout calendar for the last year">`;
+    let svg = `<svg class="heat" viewBox="0 0 ${W} ${H}" role="img" aria-label="Workout calendar for the last ${weeks} weeks">`;
     let lastMonth = -1;
     for (let w = 0; w < weeks; w++) {
       const wd = addDays(start, w * 7), mo = parseISO(wd).getUTCMonth();
@@ -900,9 +954,9 @@
     SORE_LEVELS, sessionMuscles, pendingSoreness, setSoreness,
     supportOf, supportFromText, supportChips, SUPPORT_LABEL, setSupport, supMixed, savePrefs,
     MUSCLES, SMALL_MUSCLES, muscleOf, muscleLast, exercisesFor, suggestFor, LIBRARY, defaultUnitFor, addLibrary,
-    P, esc, num, fmtDate, fmtDay, parseISO, todayISO, daysBetween, addDays, weekStart, MONTHS,
+    P, esc, num, fmtDate, fmtDay, parseISO, isoOf, todayISO, daysBetween, addDays, weekStart, MONTHS,
     wStr, repStr, fmtSets, setsToText,
-    S, DB, hooks, snapshot, mergeBlob, applyBlob, load, saveSessions, saveAliases, rebuild, canon, keyOf, groupsSorted, lastPerformance, mergeSuggestions,
+    S, DB, hooks, snapshot, cleanBlob, mergeBlob, applyBlob, load, saveSessions, saveAliases, rebuild, canon, keyOf, groupsSorted, lastPerformance, mergeSuggestions,
     dashboard, lineChart, barChart, heatmap, sparkline, readZipJson, importKeepTexts, clone,
   };
 })();

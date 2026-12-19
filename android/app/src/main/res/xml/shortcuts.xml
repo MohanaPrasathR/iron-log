@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="workout" android:enabled="true" android:icon="@drawable/sc_workout" android:shortcutShortLabel="@string/sc_workout" android:shortcutLongLabel="@string/sc_workout_long">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="io.github.mohanaprasathr.lastset" android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity" android:data="https://lastset-app.netlify.app/#/today" />
+    </shortcut>
+    <shortcut android:shortcutId="progress" android:enabled="true" android:icon="@drawable/sc_progress" android:shortcutShortLabel="@string/sc_progress" android:shortcutLongLabel="@string/sc_progress_long">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="io.github.mohanaprasathr.lastset" android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity" android:data="https://lastset-app.netlify.app/#/home" />
+    </shortcut>
+</shortcuts>

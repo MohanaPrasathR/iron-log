@@ -482,7 +482,8 @@
   const QUALIFIERS = new Set(['ltr', 'rtl', 'ws', 'wos', 'slow', 'drop', 'ww', 'wup', 'bw']);
 
   function nameKey(raw) {
-    let s = (raw || '').toLowerCase().replace(/\(.*?\)/g, ' ').replace(/[^a-z0-9\s]/g, ' ');
+    // letters of every script count (Tamil, Hindi, Russian...); accents on Latin letters are dropped, so "Élévation" = "elevation"
+    let s = (raw || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC').replace(/\(.*?\)/g, ' ').replace(/[^\p{L}\p{M}\p{Nd}\s]|[ªº]/gu, ' ');
     const toks = s.split(/\s+/).filter(Boolean).map((t) => ABBR[t] || t).join(' ').split(/\s+/).filter((t) => t && !QUALIFIERS.has(t));
     let key = toks.join('').replace(/flyes|flies|flys/g, 'fly');
     key = key.replace(/(es|s)$/, '');

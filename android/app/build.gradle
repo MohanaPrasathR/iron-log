@@ -1,0 +1,48 @@
+// LastSet for Google Play: a thin Android app that opens the website full screen (a Trusted Web Activity).
+// New web versions reach people without a new release; a new release is only needed for the things in this folder.
+// Build it with: node tools/build-android.mjs
+plugins { id 'com.android.application' }
+
+// the address the app opens. It must serve .well-known/assetlinks.json with this app's signing key.
+// After buying your own domain, change it here, raise versionCode and build again.
+def site = 'lastset-app.netlify.app'
+
+android {
+    namespace 'io.github.mohanaprasathr.lastset'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'io.github.mohanaprasathr.lastset'
+        minSdk 24 // Android 7, the oldest the browser library supports
+        targetSdk 36
+        versionCode 2
+        versionName '2.0'
+        resValue 'string', 'host', site
+        resValue 'string', 'launch_url', "https://$site/?source=play"
+        resValue 'string', 'manifest_url', "https://$site/manifest.webmanifest"
+        resValue 'string', 'asset_statements', "[{ \\\"relation\\\": [\\\"delegate_permission/common.handle_all_urls\\\"], \\\"target\\\": { \\\"namespace\\\": \\\"web\\\", \\\"site\\\": \\\"https://$site\\\" } }]"
+        manifestPlaceholders = [host: site]
+    }
+    signingConfigs {
+        release {
+            def store = System.getenv('LASTSET_KEYSTORE')
+            if (store) {
+                storeFile file(store)
+                storePassword System.getenv('LASTSET_STORE_PASSWORD')
+                keyAlias System.getenv('LASTSET_KEY_ALIAS')
+                keyPassword System.getenv('LASTSET_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            if (System.getenv('LASTSET_KEYSTORE')) signingConfig signingConfigs.release
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    lint { checkReleaseBuilds false }
+}
+
+dependencies { implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0' }

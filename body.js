@@ -90,37 +90,39 @@
      opts.groups = Set of picked major groups: then whole groups (Chest, Back, ...) are the tap targets
      (data-act="muscle"), small ones like the neck are drawn but not tappable, and opts.just glows once */
   const MAJOR = ['Chest', 'Back', 'Shoulders', 'Arms', 'Legs', 'Abs'];
+  /* light from the top left, worked out per pixel: the flat shapes read as rounded, sculpted muscle */
+  const clay = (id, blur, depth, shine) => `<filter id="${id}" filterUnits="userSpaceOnUse" x="-10" y="-10" width="220" height="490" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="${blur}" result="h"/>
+      <feDiffuseLighting in="h" surfaceScale="${depth}" diffuseConstant="1.28" lighting-color="#fff" result="d"><feDistantLight azimuth="225" elevation="37"/></feDiffuseLighting>
+      <feSpecularLighting in="h" surfaceScale="${depth}" specularConstant="${shine}" specularExponent="26" lighting-color="#fff" result="s"><feDistantLight azimuth="225" elevation="50"/></feSpecularLighting>
+      <feComposite in="s" in2="SourceAlpha" operator="in" result="s2"/>
+      <feComposite in="SourceGraphic" in2="d" operator="arithmetic" k1="1" k2=".14" k3="0" k4="0" result="lit"/>
+      <feComposite in="lit" in2="s2" operator="arithmetic" k1="0" k2="1" k3=".4" k4="0"/>
+    </filter>`;
   function figure(view, opts) {
     const o = opts || {}, id = 'bf' + (++uid);
     const parts = view === 'back' ? BACK : FRONT;
     const byId = new Map();
     parts.forEach(([m, d]) => { if (!byId.has(m)) byId.set(m, []); byId.get(m).push(d); });
     const muscles = [...byId.entries()].map(([m, ds], i) => {
+      const ps = ds.map((d) => `<path d="${d}"/><path d="${d}" transform="${MIRROR}"/>`).join('');
       if (o.groups) {
         const g = MUSCLES[m].group, tap = MAJOR.includes(g);
-        const gc = ['m', 'grp', tap ? '' : 'off', o.groups.has(g) ? 'sel' : '', o.just === g ? 'just' : ''].filter(Boolean).join(' ');
-        const ps = ds.map((d) => `<path d="${d}"/><path d="${d}" transform="${MIRROR}"/>`).join('');
+        const gc = ['m', 'grp', tap ? '' : 'off', o.groups.has(g) ? 'sel' : '', o.just === g ? 'just' : '', o.heat && o.heat[g] ? 'h-' + o.heat[g] : ''].filter(Boolean).join(' ');
         return `<g class="${gc}" ${tap ? `data-act="muscle" data-m="${g}"` : ''} style="--i:${i}">${ps}</g>`;
       }
       const cls = ['m', o.sel === m ? 'sel' : '', o.done && o.done.has(m) ? 'picked' : ''].filter(Boolean).join(' ');
-      const paths = ds.map((d) => `<path d="${d}"/><path d="${d}" transform="${MIRROR}"/>`).join('');
-      return `<g class="${cls}" data-m="${m}" style="--i:${i}" role="button" tabindex="0" aria-label="${MUSCLES[m].label}">${paths}</g>`;
+      return `<g class="${cls}" data-m="${m}" style="--i:${i}" role="button" tabindex="0" aria-label="${MUSCLES[m].label}">${ps}</g>`;
     }).join('');
-    const face = view === 'back'
-      ? '<path class="seam" d="M100,100 L100,176"/>'
-      : '<path class="seam" d="M100,84 L100,140"/>';
     return `<svg class="body-fig ${view}${o.groups ? ' groups' : ''}" ${o.groups ? 'aria-hidden="true" ' : ''}viewBox="0 0 200 460" xmlns="http://www.w3.org/2000/svg">
       <defs>
-        <linearGradient id="${id}s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#242427"/><stop offset="1" stop-color="#121214"/></linearGradient>
-        <linearGradient id="${id}m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a3a40"/><stop offset="1" stop-color="#1f1f23"/></linearGradient>
-        <linearGradient id="${id}g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6df8a"/><stop offset="1" stop-color="#b98d1c"/></linearGradient>
-        <linearGradient id="${id}scan" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f0d675" stop-opacity="0"/><stop offset=".5" stop-color="#f0d675" stop-opacity=".55"/><stop offset="1" stop-color="#f0d675" stop-opacity="0"/></linearGradient>
-        <clipPath id="${id}c"><path d="${SKIN}"/><path d="${SKIN}" transform="${MIRROR}"/></clipPath>
+        ${clay(id + 'k', 6, 6, .2)}
+        ${clay(id + 'f', 2.4, 3.6, .4)}
+        <radialGradient id="${id}sh" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#000" stop-opacity=".55"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
       </defs>
-      <g class="skin" fill="url(#${id}s)"><path d="${SKIN}"/><path d="${SKIN}" transform="${MIRROR}"/></g>
-      ${face}
-      <g class="muscles" style="--mfill:url(#${id}m);--gold:url(#${id}g)">${muscles}</g>
-      <g clip-path="url(#${id}c)" class="scan-wrap" aria-hidden="true"><rect class="scan" x="0" y="-60" width="200" height="60" fill="url(#${id}scan)"/></g>
+      <ellipse class="floor" cx="100" cy="448" rx="62" ry="9" fill="url(#${id}sh)"/>
+      <g class="skin" filter="url(#${id}k)"><path d="${SKIN}"/><path d="${SKIN}" transform="${MIRROR}"/></g>
+      <g class="muscles" filter="url(#${id}f)">${muscles}</g>
     </svg>`;
   }
   /* centre of a muscle on the drawing (for zooming into it) */
@@ -134,19 +136,19 @@
     ecto: {
       name: 'Ectomorph', short: 'Lean and long, finds it hard to gain',
       traits: ['Narrow shoulders and hips', 'Long, thin arms and legs', 'Fast metabolism, stays lean'],
-      shape: { sh: 25, ch: 19, wa: 15, hp: 17, arm: 4.2, fore: 3.4, th: 7.5, calf: 4.6, neck: 5, belly: 0, def: 0.15 },
+      shape: { sh: 25, ch: 19, wa: 15, hp: 17, arm: 4.2, fore: 3.4, th: 7.5, calf: 4.6, neck: 5, belly: 0 },
       plan: { reps: '6–10', repLo: 6, repHi: 10, sets: '3–4', rest: '2–3 min', days: '3–4 days a week', cardio: 'Keep cardio light', food: 'Eat in a calorie surplus with plenty of protein' },
     },
     meso: {
       name: 'Mesomorph', short: 'Athletic, builds muscle easily',
       traits: ['Broad shoulders, narrow waist', 'Naturally muscular', 'Gains and loses weight easily'],
-      shape: { sh: 33, ch: 26, wa: 18, hp: 20, arm: 6.4, fore: 4.8, th: 10.5, calf: 6.2, neck: 7, belly: 0, def: 1 },
+      shape: { sh: 33, ch: 26, wa: 18, hp: 20, arm: 6.4, fore: 4.8, th: 10.5, calf: 6.2, neck: 7, belly: 0 },
       plan: { reps: '8–12', repLo: 8, repHi: 12, sets: '3–4', rest: '60–90 s', days: '4–5 days a week', cardio: 'Two cardio sessions a week', food: 'Eat around maintenance, high protein' },
     },
     endo: {
       name: 'Endomorph', short: 'Solid build, gains strength easily',
       traits: ['Wider waist and hips', 'Thick arms and legs', 'Stores fat more easily'],
-      shape: { sh: 31, ch: 27, wa: 27, hp: 27, arm: 7, fore: 5.2, th: 12.5, calf: 6.8, neck: 7.5, belly: 1, def: 0.25 },
+      shape: { sh: 31, ch: 27, wa: 27, hp: 27, arm: 7, fore: 5.2, th: 12.5, calf: 6.8, neck: 7.5, belly: 1 },
       plan: { reps: '10–15', repLo: 10, repHi: 15, sets: '3–4', rest: '45–60 s', days: '4–5 days a week', cardio: 'Three cardio sessions a week', food: 'A small calorie deficit with high protein' },
     },
   };
@@ -187,27 +189,21 @@
     const hipX = c - s.hp * 0.52, kneeX = c - 9 - s.th * 0.15, ankX = c - 10;
     const legL = limb(hipX, y.hp + 4, s.th + 1, kneeX, y.knee, s.th * 0.5) + limb(kneeX, y.knee, s.calf, ankX, y.ankle, s.calf * 0.5);
     const foot = `<ellipse cx="${(ankX - 2).toFixed(1)}" cy="${y.ankle + 6}" rx="7" ry="4"/>`;
-    const deltR = s.arm * 1.25 + 1;
-    const delt = `<ellipse class="delt" cx="${(L(s.sh) + 2).toFixed(1)}" cy="${y.sh + 5}" rx="${deltR.toFixed(1)}" ry="${(deltR * 1.15).toFixed(1)}"/>`;
+    // a smooth shoulder cap (no ball joint): it melts into the arm because the whole body is lit as one shape
+    const deltR = s.arm * 1.08 + 1;
+    const delt = `<ellipse cx="${(L(s.sh) + 2.5).toFixed(1)}" cy="${y.sh + 6}" rx="${deltR.toFixed(1)}" ry="${(deltR * 1.25).toFixed(1)}"/>`;
     const mir = (inner) => `<g>${inner}</g><g transform="matrix(-1 0 0 1 ${2 * c} 0)">${inner}</g>`;
-    // muscle lines fade in with definition (def): chest, abs; a belly curve for softer builds
-    const def = s.def, pecY = y.ch + 6 + s.belly * 3;
-    const lines = `<g class="tf-lines" style="opacity:${(0.25 + def * 0.75).toFixed(2)}">
-      <path d="M${c},${y.ch - 8} C${c - 6},${pecY + 4} ${L(s.ch * 0.7)},${pecY + 4} ${L(s.ch - 2)},${pecY - 4}"/><path d="M${c},${y.ch - 8} C${c + 6},${pecY + 4} ${c + s.ch * 0.7},${pecY + 4} ${c + s.ch - 2},${pecY - 4}"/>
-      <path style="opacity:${def.toFixed(2)}" d="M${c},${pecY + 8} V${y.hp - 4} M${c - 7},${pecY + 18} H${c + 7} M${c - 7},${pecY + 30} H${c + 7} M${c - 6.5},${pecY + 42} H${c + 6.5}"/>
-      <path style="opacity:${(s.belly * 0.9).toFixed(2)}" d="M${L(s.wa - 2)},${y.wa - 4} C${c - 8},${y.wa + 14} ${c + 8},${y.wa + 14} ${c + s.wa - 2},${y.wa - 4}"/>
-    </g>`;
-    const shapes = `<ellipse cx="${c}" cy="22" rx="11.5" ry="14.5"/>
-        <rect x="${c - s.neck}" y="30" width="${s.neck * 2}" height="14" rx="3"/>
-        ${mir(`<path d="${legL}"/>${foot}<path d="${armL}"/>${hand}`)}
-        <path d="${torso}"/>
-        ${mir(delt)}`;
-    // the same shapes twice: a gold outline underneath, the body on top, so only the outer edge shows gold
+    // a plain dress-form mannequin: one smooth grey body, no muscle lines, lit from the top left
     return `<svg class="type-fig${o.cls ? " " + o.cls : ""}" viewBox="0 0 120 300" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6b6b73"/><stop offset=".55" stop-color="#3a3a40"/><stop offset="1" stop-color="#1e1e22"/></linearGradient></defs>
-      <g class="tf-rim">${shapes}</g>
-      <g class="tf-body" fill="url(#${id})">${shapes}</g>
-      ${lines}
+      <defs>${clay(id, 3.4, 6, .3)}
+        <radialGradient id="${id}sh" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#000" stop-opacity=".5"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient></defs>
+      <ellipse cx="${c}" cy="${y.ankle + 11}" rx="${(16 + s.hp * 0.5).toFixed(1)}" ry="5" fill="url(#${id}sh)"/>
+      <g class="tf-body" filter="url(#${id})">
+        <ellipse cx="${c}" cy="22" rx="11" ry="14"/>
+        <rect x="${(c - s.neck).toFixed(1)}" y="30" width="${(s.neck * 2).toFixed(1)}" height="14" rx="3"/>
+        ${mir(`<path d="${legL}"/>${foot}<path d="${armL}"/>${hand}${delt}`)}
+        <path d="${torso}"/>
+      </g>
     </svg>`;
   }
 

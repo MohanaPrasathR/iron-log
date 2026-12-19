@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f3f4f8">
+<meta name="color-scheme" content="dark light">
+<title>Get LastSet, the free gym tracker</title>
+<meta name="description" content="Install LastSet free on Android, iPhone or your computer. It remembers every weight and rep, shows which muscles are fresh and tells you what to lift next.">
+<link rel="canonical" href="https://lastset.pages.dev/get">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="LastSet">
+<meta property="og:title" content="LastSet: beat your last set">
+<meta property="og:description" content="Free gym tracker. Remembers every weight and rep, shows which muscles are fresh and tells you what to lift next.">
+<meta property="og:url" content="https://lastset.pages.dev/get">
+<meta property="og:image" content="https://lastset.pages.dev/shots/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<script src="theme.js"></script>
+<script src="install.js"></script>
+<link rel="preload" href="fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css">
+<style>
+body.get { padding-bottom: 36px; }
+.g-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 1040px; margin: 0 auto; padding: calc(14px + env(safe-area-inset-top)) 16px 10px; }
+.g h1 { font-size: clamp(44px, 13vw, 76px); line-height: .94; letter-spacing: -.035em; }
+.g h2 { font-size: 26px; font-weight: 700; letter-spacing: -.02em; text-transform: uppercase; }
+.g-hero { display: grid; gap: 34px; align-items: center; margin: 14px 0 48px; }
+.g-br { display: block; }
+.g-sub { max-width: 500px; margin: 16px 0 22px; font-size: 17px; color: var(--muted); }
+.g-cta .btn { width: 100%; max-width: 380px; min-height: 60px; font-size: 18px; }
+.g-cta p { margin: 10px 0 0; max-width: 380px; }
+.g-facts { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 22px 0 0; padding: 0; }
+.g-facts li { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); font-size: 13px; font-weight: 700; }
+.g-facts li::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--bar-good); }
+.g-phone { max-width: 260px; margin: 0 auto; padding: 9px; border-radius: 40px; background: #12131c; border: 1px solid var(--line2); box-shadow: var(--lift); }
+.g-phone img { display: block; width: 100%; height: auto; border-radius: 31px; background: var(--surface2); }
+.g-how { display: grid; gap: 22px; margin-bottom: 52px; padding: 22px 18px; border-radius: 26px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); scroll-margin-top: 14px; }
+.g-how .seg { display: flex; margin: 14px 0 18px; }
+.g-how .seg button { flex: 1; min-height: 40px; }
+.g-qr { display: flex; align-items: center; gap: 16px; padding-top: 20px; border-top: 1px solid var(--line); }
+.g-qr img { flex: none; width: 124px; height: 124px; padding: 4px; border-radius: 14px; background: #fff; border: 1px solid var(--line); }
+.g-qr p { margin: 0; }
+.on-phone .g-qr { display: none; }
+.g-strip { display: grid; grid-auto-flow: column; grid-auto-columns: min(74%, 270px); gap: 18px; overflow-x: auto; margin: 18px calc(var(--pad) * -1) 0; padding: 4px var(--pad) 18px; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.g-strip::-webkit-scrollbar { display: none; }
+.g-strip figure { margin: 0; scroll-snap-align: center; }
+.g-strip figcaption { display: grid; gap: 4px; margin-top: 16px; text-align: center; }
+.g-strip figcaption b { font-family: var(--display); font-size: 17px; }
+.g-strip figcaption span { color: var(--muted); font-size: 14px; }
+.g-faq { max-width: 720px; margin: 46px auto 0; }
+.g-faq details { border-top: 1px solid var(--line); padding: 4px 0; }
+.g-faq summary { display: flex; align-items: center; min-height: 48px; font-weight: 800; cursor: pointer; }
+.g-faq p { margin: 0 0 14px; color: var(--muted); line-height: 1.6; }
+.g-faq a { color: var(--accent); font-weight: 700; }
+.g-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 18px; margin: 44px 16px 0; color: var(--muted); font-size: 14px; }
+.g-foot a, .g-foot button { min-height: 44px; display: inline-flex; align-items: center; color: inherit; font-weight: 700; }
+.g-how.flash { animation: flash 1.4s ease-out 1; }
+@media (min-width: 820px) {
+  .g-hero { grid-template-columns: 1.2fr .8fr; margin-top: 30px; }
+  .g-phone.lg { max-width: 300px; }
+  .g-how { grid-template-columns: 1fr auto; gap: 34px; padding: 30px 34px; }
+  .g-how .seg { display: inline-flex; min-width: 380px; }
+  .g-qr { flex-direction: column; justify-content: center; text-align: center; max-width: 220px; padding: 0 0 0 34px; border-top: 0; border-left: 1px solid var(--line); }
+  .g-qr img { width: 176px; height: 176px; }
+  .g-strip { grid-auto-columns: 1fr; margin: 22px 0 0; padding: 0; overflow: visible; }
+}
+</style>
+</head>
+<body class="get">
+<header class="g-top">
+  <a class="brand" href="./"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg> LastSet</a>
+  <a class="btn sm" href="./">Open the app</a>
+</header>
+<main class="g">
+  <section class="g-hero">
+    <div>
+      <p class="eyebrow">Free · No app store needed</p>
+      <h1>Beat your <span class="hl g-br">last set.</span></h1>
+      <p class="g-sub">LastSet remembers every weight and rep, shows which muscles are fresh and tells you what to lift next.</p>
+      <div class="g-cta">
+        <button class="btn primary big" type="button" id="go">Install LastSet</button>
+        <p class="small muted" id="go-note" role="status"></p>
+      </div>
+      <ul class="g-facts"><li>Works offline</li><li>No ads</li><li>Only you see your workouts</li></ul>
+    </div>
+    <div class="g-phone lg"><img src="shots/app-today.webp" width="360" height="720" alt="LastSet's Today screen: the body coloured by how fresh each muscle is, with today's workout ready to start"></div>
+  </section>
+
+  <section class="g-how" id="how" aria-labelledby="how-h">
+    <div>
+      <h2 id="how-h">How to install</h2>
+      <div class="seg" id="os" role="tablist" aria-label="Your device">
+        <button type="button" role="tab" data-os="android">Android</button>
+        <button type="button" role="tab" data-os="ios">iPhone</button>
+        <button type="button" role="tab" data-os="desktop">Computer</button>
+      </div>
+      <ol class="steps" id="steps"></ol>
+    </div>
+    <div class="g-qr">
+      <img src="icons/qr-get.svg" width="176" height="176" alt="QR code that opens this page on your phone">
+      <p><b>On a computer?</b><br><span class="small muted">Point your phone camera here and install it on your phone.</span></p>
+    </div>
+  </section>
+
+  <section aria-labelledby="in-h">
+    <h2 id="in-h">What you get</h2>
+    <div class="g-strip" tabindex="0" aria-label="Pictures of the app">
+      <figure><div class="g-phone"><img src="shots/app-today.webp" width="360" height="720" loading="lazy" alt="Today screen with muscle freshness"></div><figcaption><b>Know what to train</b><span>Your freshest muscles and today's workout, picked from your own history.</span></figcaption></figure>
+      <figure><div class="g-phone"><img src="shots/app-workout.webp" width="360" height="720" loading="lazy" alt="Logging a bench press workout, with last time's sets shown"></div><figcaption><b>Beat last time</b><span>Last time's weights are already filled in, with a target to aim for.</span></figcaption></figure>
+      <figure><div class="g-phone"><img src="shots/app-progress.webp" width="360" height="720" loading="lazy" alt="Progress chart for an exercise, with personal records marked"></div><figcaption><b>Watch it climb</b><span>Charts and personal records for every exercise you do.</span></figcaption></figure>
+    </div>
+  </section>
+
+  <section class="g-faq" aria-labelledby="faq-h">
+    <h2 id="faq-h" style="margin-bottom:10px">Questions</h2>
+    <details><summary>Is it free?</summary><p>Yes. No payments, no ads and no trial.</p></details>
+    <details><summary>Is it safe to install?</summary><p>Yes. It installs through your own browser and runs inside it, so it cannot read your files, contacts or messages. You never need to allow “unknown apps”, and you can remove it like any other app.</p></details>
+    <details><summary>Does it work without internet?</summary><p>Yes. After you open it once, it works in the gym without signal. Your workouts back up when you are online again.</p></details>
+    <details><summary>Where are my workouts kept?</summary><p>On your phone, and backed up to your own account so they come back on a new phone. Only you can see them. Read the <a href="privacy">privacy policy</a>.</p></details>
+    <details><summary>How do I remove it?</summary><p>Hold the LastSet icon, then choose Uninstall on Android or Remove App on iPhone. On a computer, open it and use the ⋮ menu at the top.</p></details>
+  </section>
+</main>
+<footer class="g-foot"><a href="./">Open LastSet</a><button class="linkbtn" type="button" id="share">Send this page to a friend</button><a href="privacy">Privacy</a></footer>
+<script src="get.js"></script>
+</body>
+</html>
